@@ -1,0 +1,28 @@
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+build/
+dist/
+local_data/
+local_reports/
+# JSON reports are generated locally and must not be committed.
+*.json
+
+# Keep all datasets out by default; only the four artificial fixtures are tracked.
+*.jsonl
+*.parquet
+*.arrow
+*.csv
+*.tsv
+*.ndjson
+*.zip
+*.tar
+*.tar.gz
+*.gz
+!/examples/clean_train.jsonl
+!/examples/clean_eval.jsonl
+!/examples/audit_train.jsonl
+!/examples/audit_eval.jsonl
+/examples/corpus_c/
+/reports/

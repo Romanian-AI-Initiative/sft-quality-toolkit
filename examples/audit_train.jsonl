@@ -1,0 +1,5 @@
+{"messages": [{"role": "user", "content": "Ce culoare are pătratul fictiv A?"}, {"role": "assistant", "content": "Pătratul A este albastru în acest exemplu fictiv."}], "provenance": "synthetic_software_fixture"}
+{"messages": [{"role": "user", "content": "Ce culoare are pătratul fictiv A?"}, {"role": "assistant", "content": "Pătratul A este albastru în acest exemplu fictiv."}], "provenance": "synthetic_software_fixture", "fixture_id": "duplicate"}
+{"messages": [{"role": "user", "content": "Şir de test"}, {"role": "assistant", "content": "Răspuns cu și text demonstrativ."}], "provenance": "synthetic_software_fixture"}
+{"messages": [{"role": "user", "content": "fără răspuns"}]}
+{not-json}

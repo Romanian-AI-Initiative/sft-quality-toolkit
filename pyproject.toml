@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rai-sft-quality-toolkit"
+version = "0.1.2"
+description = "Experimental read-only Romanian SFT quality checks"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+rai-sft-qa = "rai_sft_qa.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["rai_sft_qa*"]
