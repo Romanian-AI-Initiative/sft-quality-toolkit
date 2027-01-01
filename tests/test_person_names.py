@@ -297,13 +297,18 @@ class TestMetrics(ScreeningTestCase):
             'În holul spitalului Ion Popescu aștepta.': ['Ion Popescu'],
             'Pe peronul gării Maria aștepta.': ['Maria'],
             # Street, place and school names are written with a lower-case noun: these forms block in any case.
-            'Locuiește la capătul străzii Mihai Eminescu.': [],
-            'Intrarea parcului Nicolae Bălcescu e închisă.': [],
-            'Elevii liceului Mihai Viteazul au câștigat.': [],
+            'Locuiește la capătul străzii Tudor Albescu.': [],
+            'Intrarea parcului Sorin Vlăduțeanu e închisă.': [],
+            'Elevii liceului Tudor Albescu au câștigat.': [],
             # Quotes or a capitalised descriptor after a lower-case noun still introduce a proper name.
-            'Elevii școlii „Mihai Eminescu” au venit.': [],
+            'Elevii școlii „Sorin Vlăduțeanu” au venit.': [],
             'Medicii spitalului „Ion Popescu” au plecat.': [],
-            'Elevii școlii Gimnaziale Mihai Eminescu au venit.': [],
+            'Elevii școlii Gimnaziale Tudor Albescu au venit.': [],
+            # Only a place genitive blocks across a capitalised word; a firm or event name before a person does not.
+            'După finala concursului Eurovision Maria Popescu a plâns.': ['Maria Popescu'],
+            'Directorul firmei Dacia Ion Popescu a semnat.': ['Ion Popescu'],
+            # A closing quote ends an earlier phrase; only an opening one introduces a proper name.
+            'Am citit „raportul firmei” Ion Popescu a semnat.': ['Ion Popescu'],
             # Vocative title.
             'Bună ziua, domnule Vârlan, luați loc.': ['Vârlan'],
             'Domnule Președinte, vă scriu.': [],

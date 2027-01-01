@@ -164,14 +164,14 @@ firma compania societatea fundatia asociatia banca magazinul hotelul restaurantu
 biserica manastirea catedrala capela premiul festivalul concursul trofeul bursa centrul complexul
 sf sfantu sfantul sfanta sfintii sfantului sfintei sfintilor sanziene sos
 """.split())
-# Genitive forms of the blocker nouns (Școlii Mihai Eminescu). Street, place and school names are written with a
-# lower-case noun (capătul străzii Mihai Eminescu), so these forms block in any case.
+# Genitive forms of the blocker nouns (Școlii Tudor Albescu). Street, place and school names are written with a
+# lower-case noun (capătul străzii Tudor Albescu), so these forms block in any case.
 PLACE_BLOCKERS = frozenset("""
 strazii aleii bulevardului caii soselei pietei splaiului intrarii cartierului parcului comunei satului orasului
 municipiului judetului scolii liceului colegiului gimnaziului
 """.split())
 # The other genitive forms often end a phrase before a name (administratorul firmei Ion Popescu), so they block only
-# when capitalised, in an all-caps sentence, before quotes, or before a capitalised descriptor.
+# when capitalised, in an all-caps sentence, or before an opening quote (spitalului „Ion Popescu”).
 OBLIQUE_BLOCKERS = frozenset("""
 stadionului salii universitatii facultatii academiei institutului spitalului clinicii policlinicii bibliotecii
 muzeului teatrului operei filarmonicii podului garii aeroportului portului regiunii firmei companiei societatii
@@ -311,6 +311,7 @@ def _period_abbreviation(word: str, folded: str, following: str) -> bool:
 
 
 _QUOTES = "\"'„”“«»"
+_OPENING_QUOTES = "\"'„“«"
 
 
 def _adjacent(left: _Token, right: _Token, *, after_cue: bool = False, quotes: bool = False) -> bool:
@@ -365,7 +366,7 @@ def screen(text: str) -> list[Span]:
         return True
 
     def blocker(k: int, *, marked: bool = False) -> bool:
-        """A blocker word; a lower-case OBLIQUE_BLOCKERS form only when ``marked`` (quotes or a descriptor follow)."""
+        """A blocker word; a lower-case OBLIQUE_BLOCKERS form only when ``marked`` (an opening quote follows)."""
         t = toks[k]
         if t.folded in BLOCKERS or t.folded in PLACE_BLOCKERS:
             return True
@@ -374,10 +375,10 @@ def screen(text: str) -> list[Span]:
     def blocked(a: int, b: int) -> bool:
         """A blocker directly before the run (optionally with one capitalised word between, quotes allowed), or an
         organisation marker directly after it."""
-        quoted = any(c in _QUOTES for c in toks[a].gap)
+        quoted = any(c in _OPENING_QUOTES for c in toks[a].gap)
         if a >= 1 and blocker(a - 1, marked=quoted) and _adjacent(toks[a - 1], toks[a], after_cue=True, quotes=True):
             return True
-        if a >= 2 and blocker(a - 2, marked=True) and capital(a - 1) \
+        if a >= 2 and blocker(a - 2) and capital(a - 1) \
                 and _adjacent(toks[a - 2], toks[a - 1], after_cue=True, quotes=True) \
                 and _adjacent(toks[a - 1], toks[a], quotes=True):
             return True
