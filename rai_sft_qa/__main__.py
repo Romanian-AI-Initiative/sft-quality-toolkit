@@ -34,6 +34,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Read-only SFT conversation dataset audit (provisional schema).")
     parser.add_argument("train", type=Path, help="UTF-8 JSONL training file")
     parser.add_argument("--eval", type=Path, help="Separate held-out evaluation JSONL file")
+    parser.add_argument("--bakeoff-manifest", type=Path, help="Local Tokenizer Bake-off corpus/manifest.jsonl")
+    parser.add_argument("--bakeoff-paragraph-hashes", type=Path, help="Local Tokenizer Bake-off heldout_paragraphs.sha256")
     parser.add_argument("--messages-key", default="messages", help="Top-level conversation list field (default: messages)")
     parser.add_argument("--require-field", action="append", default=[], metavar="NAME", help="Require a non-empty top-level field; repeat as needed")
     parser.add_argument("--fail-on-warning", action="store_true", help="Return exit 1 also for warnings")
@@ -43,7 +45,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="Reject longer physical lines without parsing them (default: %(default)s)")
     parser.add_argument("--version", action="version", version=__version__)
     args = parser.parse_args(argv)
-    paths = [p for p in (args.train, args.eval) if p is not None]
+    paths = [p for p in (args.train, args.eval, args.bakeoff_manifest, args.bakeoff_paragraph_hashes) if p is not None]
     if _is_input(sys.stderr, paths):
         return 2  # silent: any diagnostic would be written into the data
     try:
@@ -53,7 +55,9 @@ def main(argv: list[str] | None = None) -> int:
             raise AuditConfigError("standard output is an input file; nothing was written to it by this program, "
                                    "but a '>' redirection has already emptied it.")
         result = audit(args.train, args.eval, messages_key=args.messages_key, required_fields=tuple(args.require_field),
-                       max_findings_per_code=args.max_findings_per_code, max_line_bytes=args.max_line_bytes)
+                       max_findings_per_code=args.max_findings_per_code, max_line_bytes=args.max_line_bytes,
+                       bakeoff_manifest=args.bakeoff_manifest,
+                       bakeoff_paragraph_hashes=args.bakeoff_paragraph_hashes)
         report = json.dumps(result, ensure_ascii=True, indent=2, sort_keys=True, allow_nan=False)
     except (OSError, AuditConfigError) as exc:
         print(f"Audit could not run: {exc}", file=sys.stderr)

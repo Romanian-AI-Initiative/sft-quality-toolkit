@@ -60,6 +60,30 @@ The line above is an artificial test fixture. It is not a training example.
 
 Duplicate identity is based on SHA-256 of serialized ordered `(role, content)` pairs. JSON spacing, object key order, and metadata do not affect identity; conversation text, case, whitespace, and Unicode normalization do. Digests are not written to reports. A repeat references the first matching line. Malformed conversations cannot be compared; structurally valid conversations with missing metadata are still included in overlap detection. This is exact conversation overlap, **not proof that a benchmark is contamination-free**. It misses shared prompts with different responses, conversations that differ only in the system message or by one space, a conversation contained in a longer one, paraphrases, fragments, external pretraining contamination, and normalization-equivalent strings.
 
+## Tokenizer Bake-off held-out checks
+
+Supply both files from the same pinned Bake-off revision. The check runs locally against hashes and does not need the held-out text.
+
+```sh
+python -m rai_sft_qa TRAIN.jsonl \
+  --bakeoff-manifest /path/to/tokenizer-bakeoff/corpus/manifest.jsonl \
+  --bakeoff-paragraph-hashes /path/to/tokenizer-bakeoff/corpus/heldout_paragraphs.sha256
+```
+
+[Bake-off PR #4](https://github.com/Romanian-AI-Initiative/tokenizer-bakeoff/pull/4) is the paired-text pilot. The exclusion artifacts already exist in its base corpus and do not cover the pilot's TSV pairs. This adapter exercises exact and normalized hash overlap in the scope of [evaluation issue #3](https://github.com/Romanian-AI-Initiative/evaluation/issues/3).
+
+Each structurally valid training message is compared independently. The digest is SHA-256 of UTF-8 text. Manifest records provide a document `id`, raw `sha256` and `sha256_normalised`. Bake-off normalization applies NFC and maps Romanian legacy cedillas to comma-below, preserving case, diacritics and whitespace. The paragraph list contains one bare digest per line. For paragraph checks, split the normalized message at LF, strip each line, and compare lines with at least 40 Unicode code points.
+
+| Code | Finding |
+|---|---|
+| `BAKEOFF_EXACT_DOCUMENT_OVERLAP` | Raw message digest matches a manifest document. |
+| `BAKEOFF_NORMALIZED_DOCUMENT_OVERLAP` | Bake-off normalized message digest matches a manifest document. |
+| `BAKEOFF_NORMALIZED_PARAGRAPH_OVERLAP` | An eligible message line matches the published normalized paragraph list. |
+
+Each hash finding is an error (exit 1). Exact, normalized document and normalized paragraph hits may describe the same text. Document findings include the published `document_id`. Paragraph findings include a zero-based `paragraph_index` because the list has no document mapping. The optional `bakeoff_overlap_check` report section records artifact SHA-256 checksums, index counts, train coverage, compared message and eligible line counts, and distinct matched training records. Malformed or empty artifacts cause exit 2 without a report. Coverage is incomplete when some training records cannot be compared or there are no comparable records. The checks cover equality at these boundaries. Contamination and historical model exposure require separate evidence.
+
+See [adapter verification](docs/bakeoff-verification.md) for offline reproduction.
+
 ## Limits
 
 - `--max-findings-per-code N` (default 1000, 0 allowed) bounds the detailed findings kept for each code over the whole run, both splits together. The first ones in input order are kept, so findings of the evaluation split may be omitted if the training split used up the limit. Counters, `invalid_records` and the exit code always cover every issue.

@@ -83,7 +83,8 @@ def _nonempty(value: Any) -> bool:
 
 def audit(train: Path, evaluation: Path | None = None, *, messages_key: str = "messages",
           required_fields: tuple[str, ...] = (), max_findings_per_code: int = MAX_FINDINGS_PER_CODE,
-          max_line_bytes: int = MAX_LINE_BYTES) -> dict[str, Any]:
+          max_line_bytes: int = MAX_LINE_BYTES,
+          bakeoff_manifest: Path | None = None, bakeoff_paragraph_hashes: Path | None = None) -> dict[str, Any]:
     """Audit explicit input splits, without changing, echoing or persisting their content.
 
     Conversation identity means exact equality of ordered role/content pairs, not raw JSON
@@ -98,6 +99,19 @@ def audit(train: Path, evaluation: Path | None = None, *, messages_key: str = "m
         raise AuditConfigError("Field names must not be empty.")
     if max_findings_per_code < 0 or not 1 <= max_line_bytes < sys.maxsize:
         raise AuditConfigError("Findings limit must be at least 0 and line limit between 1 and the platform maximum.")
+    if (bakeoff_manifest is None) != (bakeoff_paragraph_hashes is None):
+        raise AuditConfigError("Supply both Bake-off artifacts together.")
+    bakeoff = None
+    bakeoff_counts = {"messages_compared": 0, "paragraphs_compared": 0}
+    bakeoff_matched_records = 0
+    if bakeoff_manifest is not None and bakeoff_paragraph_hashes is not None:
+        from .bakeoff import PARAGRAPH_MIN_CHARS, BakeoffIndex
+
+        manifest, paragraphs = Path(bakeoff_manifest), Path(bakeoff_paragraph_hashes)
+        for artifact, others in ((manifest, (train, evaluation)), (paragraphs, (train, evaluation, manifest))):
+            if any(other is not None and artifact.samefile(other) for other in others):
+                raise AuditConfigError("Bake-off artifacts, training and evaluation must be distinct files.")
+        bakeoff = BakeoffIndex(manifest, paragraphs, max_line_bytes)
     required_fields = tuple(sorted(set(required_fields)))
     findings: list[dict[str, Any]] = []
     by_code: Counter[str] = Counter()
@@ -107,7 +121,8 @@ def audit(train: Path, evaluation: Path | None = None, *, messages_key: str = "m
 
     def flag(split: str, line: int, code: str, severity: str, *, message_index: int | None = None,
              first_line: int | None = None, first_split: str | None = None,
-             field: str | None = None) -> None:
+             field: str | None = None, document_id: str | None = None,
+             paragraph_index: int | None = None) -> None:
         by_code[code] += 1
         severities[severity] += 1
         if by_code[code] > max_findings_per_code:
@@ -120,6 +135,10 @@ def audit(train: Path, evaluation: Path | None = None, *, messages_key: str = "m
             item["first_split"] = first_split
         if field is not None:
             item["field"] = field
+        if document_id is not None:
+            item["document_id"] = document_id
+        if paragraph_index is not None:
+            item["paragraph_index"] = paragraph_index
         findings.append(item)
 
     inputs = [("train", train)]
@@ -223,6 +242,13 @@ def audit(train: Path, evaluation: Path | None = None, *, messages_key: str = "m
                     seen[key] = line_no
                 if split == "train":
                     first_train.setdefault(key, line_no)
+                    if bakeoff is not None:
+                        matched = False
+                        for index, (_, content) in enumerate(pairs):
+                            for code, reference in bakeoff.matches(content, bakeoff_counts):
+                                issue(code, message_index=index, **reference)
+                                matched = True
+                        bakeoff_matched_records += int(matched)
                 elif key in first_train:
                     counts["train_overlap_records"] += 1
                     issue("TRAIN_EVAL_EXACT_OVERLAP", first_split="train", first_line=first_train[key])
@@ -240,7 +266,7 @@ def audit(train: Path, evaluation: Path | None = None, *, messages_key: str = "m
             coverage[split] = {"records": s["lines"], "comparable": s["valid_conversations"],
                                "uncompared": s["lines"] - s["valid_conversations"]}
         status = "complete" if all(c["comparable"] and not c["uncompared"] for c in coverage.values()) else "incomplete"
-    return {
+    report = {
         "report_version": 2,
         "tool_version": __version__,
         "config": {"messages_key": messages_key, "required_fields": list(required_fields),
@@ -257,3 +283,16 @@ def audit(train: Path, evaluation: Path | None = None, *, messages_key: str = "m
                                "omitted_by_code": dict(sorted(omitted.items()))},
         "findings": findings,
     }
+    if bakeoff is not None:
+        train_stats = stats["train"]
+        comparable = train_stats["valid_conversations"]
+        uncompared = train_stats["lines"] - comparable
+        report["bakeoff_overlap_check"] = {
+            "status": "complete" if comparable and not uncompared else "incomplete",
+            "artifacts": bakeoff.artifacts,
+            "train": {"records": train_stats["lines"], "comparable": comparable,
+                      "uncompared": uncompared, "matched_records": bakeoff_matched_records, **bakeoff_counts},
+            "paragraph_min_chars": PARAGRAPH_MIN_CHARS,
+            "certifies_contamination_free": False,
+        }
+    return report
