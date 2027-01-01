@@ -164,15 +164,19 @@ firma compania societatea fundatia asociatia banca magazinul hotelul restaurantu
 biserica manastirea catedrala capela premiul festivalul concursul trofeul bursa centrul complexul
 sf sfantu sfantul sfanta sfintii sfantului sfintei sfintilor sanziene sos
 """.split())
-# Genitive forms of the blocker nouns (Școlii Mihai Eminescu). They block only when capitalised, as part of the proper
-# name: in lower case they usually end a phrase before the name (administratorul firmei Ion Popescu).
+# Genitive forms of the blocker nouns (Școlii Mihai Eminescu). Street, place and school names are written with a
+# lower-case noun (capătul străzii Mihai Eminescu), so these forms block in any case.
+PLACE_BLOCKERS = frozenset("""
+strazii aleii bulevardului caii soselei pietei splaiului intrarii cartierului parcului comunei satului orasului
+municipiului judetului scolii liceului colegiului gimnaziului
+""".split())
+# The other genitive forms often end a phrase before a name (administratorul firmei Ion Popescu), so they block only
+# when capitalised, in an all-caps sentence, before quotes, or before a capitalised descriptor.
 OBLIQUE_BLOCKERS = frozenset("""
-strazii aleii bulevardului caii soselei pietei splaiului intrarii cartierului stadionului salii colegiului liceului
-scolii gimnaziului universitatii facultatii academiei institutului spitalului clinicii policlinicii bibliotecii
-muzeului teatrului operei filarmonicii parcului podului garii aeroportului portului comunei satului orasului
-municipiului judetului regiunii firmei companiei societatii fundatiei asociatiei bancii magazinului hotelului
-restaurantului editurii revistei ziarului bisericii manastirii catedralei capelei premiului festivalului
-concursului trofeului bursei centrului complexului
+stadionului salii universitatii facultatii academiei institutului spitalului clinicii policlinicii bibliotecii
+muzeului teatrului operei filarmonicii podului garii aeroportului portului regiunii firmei companiei societatii
+fundatiei asociatiei bancii magazinului hotelului restaurantului editurii revistei ziarului bisericii manastirii
+catedralei capelei premiului festivalului concursului trofeului bursei centrului complexului
 """.split())
 # Matched on the original token or its folded form (SRL, Srl, srl), except SA: only in upper case and outside
 # all-caps sentences (written "sa", or in capitals, it is usually să). PFA is not a marker: the name of a PFA
@@ -187,7 +191,7 @@ ieri azi astazi maine poimaine acum atunci aici acolo
 luni marti miercuri joi vineri sambata duminica
 ianuarie februarie martie aprilie mai iunie iulie august septembrie octombrie noiembrie decembrie
 """.split())
-STOP_WORDS = BLOCKERS | OBLIQUE_BLOCKERS | CUE_WORDS | _ORG_FOLDED | FUNCTION_WORDS | {"pfa"}
+STOP_WORDS = BLOCKERS | PLACE_BLOCKERS | OBLIQUE_BLOCKERS | CUE_WORDS | _ORG_FOLDED | FUNCTION_WORDS | {"pfa"}
 
 # Clitics and short auxiliaries written with a hyphen (l-a, i-am, s-a, întrebat-o): split into separate words.
 _CLITICS = frozenset("a ai al am au ati i ii l le li m ma mi n ne o s sa se si t te ti v va".split())
@@ -360,16 +364,20 @@ def screen(text: str) -> list[Span]:
             return after_cue or lexical(k)
         return True
 
-    def blocker(k: int) -> bool:
+    def blocker(k: int, *, marked: bool = False) -> bool:
+        """A blocker word; a lower-case OBLIQUE_BLOCKERS form only when ``marked`` (quotes or a descriptor follow)."""
         t = toks[k]
-        return t.folded in BLOCKERS or (t.folded in OBLIQUE_BLOCKERS and (_is_upper(t.text[0]) or caps_sentence[k]))
+        if t.folded in BLOCKERS or t.folded in PLACE_BLOCKERS:
+            return True
+        return t.folded in OBLIQUE_BLOCKERS and (marked or _is_upper(t.text[0]) or caps_sentence[k])
 
     def blocked(a: int, b: int) -> bool:
         """A blocker directly before the run (optionally with one capitalised word between, quotes allowed), or an
         organisation marker directly after it."""
-        if a >= 1 and blocker(a - 1) and _adjacent(toks[a - 1], toks[a], after_cue=True, quotes=True):
+        quoted = any(c in _QUOTES for c in toks[a].gap)
+        if a >= 1 and blocker(a - 1, marked=quoted) and _adjacent(toks[a - 1], toks[a], after_cue=True, quotes=True):
             return True
-        if a >= 2 and blocker(a - 2) and capital(a - 1) \
+        if a >= 2 and blocker(a - 2, marked=True) and capital(a - 1) \
                 and _adjacent(toks[a - 2], toks[a - 1], after_cue=True, quotes=True) \
                 and _adjacent(toks[a - 1], toks[a], quotes=True):
             return True

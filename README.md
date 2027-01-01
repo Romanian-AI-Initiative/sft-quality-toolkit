@@ -98,7 +98,7 @@ The screen recognises mentions of person names, a linguistic category; it does n
 
 - a self-authored lexicon of 245 common Romanian given names (with standard diminutives) and 113 common surnames (`Pârvu` and `Pîrvu` are both listed: the two spellings fold differently). Surnames ending in `-escu`, `-eanu`, `-ianu`, `-ache` or `-oiu` are left out of the list, because a suffix rule recognises them;
 - context cues: titles and their abbreviations (`dl.`, `dna.`, `dr.`, `prof.`, `domnule`, …), office nouns (`Ministrul`, `Primarul`, `Director`, `Profesor`, …), kinship and role nouns (`fratele`, `colega`, `familia`, …), and the genitive article `lui`;
-- blockers for place, street, institution and organisation names (`strada`, `Colegiul`, `Sf.`, a trailing `SRL`, …), and their genitive forms when capitalised as part of the name (`Străzii`, `Spitalului`, `Școlii`; lower-case `firmei` or `spitalului` usually ends a phrase before a name and does not block it). In these, a person's name is not a mention of that person.
+- blockers for place, street, institution and organisation names (`strada`, `Colegiul`, `Sf.`, a trailing `SRL`, …), and their genitive forms. Street, place and school forms block in any case (`capătul străzii Mihai Eminescu`, `Școlii`). The others block only when capitalised, in capitals, or before quotes or a capitalised descriptor (`Spitalului Ion Popescu`, `spitalului „Ion Popescu”`), because in lower case they often end a phrase before a name (`administratorul firmei Ion Popescu`). In these, a person's name is not a mention of that person.
 
 Inflected forms are matched through a small set of candidate base forms (`Mariei` → `maria`, `Popescului` → `popescu`, `Radule` → `radu`). The vocative `-le` counts only for a base that does not end in `-a`, so `Sandale` and `Anale` are not read as `Sanda` and `Ana`. Lexicon and suffix lookup is insensitive to case, diacritics and the cedilla/comma-below variants, and to decomposed (NFD) text, but a name must start with a capital letter. Letters, case and diacritic folding come from explicit tables for the Latin ranges, not from the Python Unicode database, so the same text gives the same spans on every supported Python version.
 
@@ -140,6 +140,7 @@ The tests fail if exact precision or recall drops below 0.9, overlap recall belo
 - Some foreign words end like Romanian surnames (`Apache Kafka`, `Apache Spark`).
 - A capital letter with a period before a name reads as an initial (`vitamina C. Radu` → `C. Radu`).
 - A title abbreviation that really ends a sentence makes the next capitalised word a candidate (`la dr. Rețeta e scumpă` → `Rețeta`), and `Dr. Taberei` reads as a title.
+- A street, place or school genitive before a person's name hides it (`La poarta liceului Andrei Popa aștepta` → none).
 - A blocker further than one word before the name does not apply (`Școala Nr. 5 Mihai Eminescu`, `Strada lui Ion Popescu`). Lower-case `șos.` is not treated as an abbreviation, and a capital `SF.` in mixed-case text blocks only before a word in capitals (`De SF. Andrei` → `Andrei`). In capitals, `SF.` and `SOS.` always block the next name.
 - In all-caps text a company marker counts only right after the name (`ION POPESCU CONSTRUCT SRL` → `ION POPESCU`).
 - Dotted company markers (`S.R.L.`) are not recognised.

@@ -296,6 +296,14 @@ class TestMetrics(ScreeningTestCase):
             'După finala concursului Maria a plâns.': ['Maria'],
             'În holul spitalului Ion Popescu aștepta.': ['Ion Popescu'],
             'Pe peronul gării Maria aștepta.': ['Maria'],
+            # Street, place and school names are written with a lower-case noun: these forms block in any case.
+            'Locuiește la capătul străzii Mihai Eminescu.': [],
+            'Intrarea parcului Nicolae Bălcescu e închisă.': [],
+            'Elevii liceului Mihai Viteazul au câștigat.': [],
+            # Quotes or a capitalised descriptor after a lower-case noun still introduce a proper name.
+            'Elevii școlii „Mihai Eminescu” au venit.': [],
+            'Medicii spitalului „Ion Popescu” au plecat.': [],
+            'Elevii școlii Gimnaziale Mihai Eminescu au venit.': [],
             # Vocative title.
             'Bună ziua, domnule Vârlan, luați loc.': ['Vârlan'],
             'Domnule Președinte, vă scriu.': [],
