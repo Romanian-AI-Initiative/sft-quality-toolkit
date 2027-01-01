@@ -57,6 +57,7 @@ The line above is an artificial test fixture. It is not a training example.
 | `ROMANIAN_CEDILLA_VARIANT` | warning | Content contains precomposed Ş/ş/Ţ/ţ. Romanian comma-below variants are Ș/ș/Ț/ț. |
 | `EXACT_DUPLICATE` | warning | Same ordered role/content pairs occur earlier in the same split. |
 | `TRAIN_EVAL_EXACT_OVERLAP` | error | An evaluation conversation has identical ordered role/content pairs to a training conversation. |
+| `PERSON_NAME_CANDIDATE` | warning | Only with `--screen person-names`: the message seems to contain a person's name. Offsets and rule ids only; see [Person-name screening](#person-name-screening-experimental-opt-in). |
 
 Duplicate identity is based on SHA-256 of serialized ordered `(role, content)` pairs. JSON spacing, object key order, and metadata do not affect identity; conversation text, case, whitespace, and Unicode normalization do. Digests are not written to reports. A repeat references the first matching line. Malformed conversations cannot be compared; structurally valid conversations with missing metadata are still included in overlap detection. This is exact conversation overlap, **not proof that a benchmark is contamination-free**. It misses shared prompts with different responses, conversations that differ only in the system message or by one space, a conversation contained in a longer one, paraphrases, fragments, external pretraining contamination, and normalization-equivalent strings.
 
@@ -69,21 +70,96 @@ Duplicate identity is based on SHA-256 of serialized ordered `(role, content)` p
 
 JSON is written to standard output. Exit codes: `0` no error (warnings allowed), `1` quality errors or warnings with `--fail-on-warning`, `2` argument/input/output error or memory exhaustion (without a message if standard error is an input file), `3` a defect in this tool (a Python traceback is printed; it may quote input, so treat it like the data). A process killed by the system returns the system's own code. No output file is opened by the application; shell redirection is optional. Identical inputs, configuration and compatible runtime/Unicode versions yield deterministic reports. No timestamps, raw conversation content, metadata values, or text fingerprints in report. Line numbers are 1-based; `message_index` is 0-based. Reports may still reveal structural details and should be handled according to data access policy.
 
-- `config`: provisional schema settings and Unicode database version; `cross_split_checked`, which only says that an evaluation file was supplied (see `overlap_check` for coverage).
+- `config`: provisional schema settings and Unicode database version; `screens` (name → profile) only when a screen is enabled; `cross_split_checked`, which only says that an evaluation file was supplied (see `overlap_check` for coverage).
 - `report_version`: 2 since v0.1.1. All version 1 fields keep their names and meaning, except that `findings` may now be truncated.
 - `overlap_check`: what the train/eval comparison covered. `scope` is always `exact_match_only` and `certifies_contamination_free` is always `false`.
   - `status`: `disabled` (no evaluation file), `incomplete` (at least one uncompared record, or a split with nothing comparable) or `complete`. `complete` only means that every record took part in the exact comparison.
   - `train`, `eval`: `null` when disabled; otherwise `records` = physical lines, `comparable` = structurally valid conversations, and `uncompared` = all other lines, blank ones included. `comparable + uncompared = records`. Missing required metadata does not make a record uncompared. If `status` is `incomplete`, fix the reported errors and run the audit again before drawing conclusions about overlap.
 - `findings_retention`: the limit, whether `findings` is truncated, and retained/omitted counts in total and by code.
-- `splits`: physical lines, successfully parsed records, structurally valid conversations, invalid records, unique conversation counts, duplicate and overlap counts, message counts by role, character counts and comma/cedilla counts. `invalid_records` counts decoding/JSON/schema/required-field failures before duplicate/overlap checks. It is not the complement of `valid_conversations` because valid conversation shape and metadata validity are distinct. Message and character statistics include repeats and structurally valid conversations with missing metadata. `characters` counts Unicode code points, not bytes, graphemes or tokens.
+- `splits`: physical lines, successfully parsed records, structurally valid conversations, invalid records, unique conversation counts, duplicate and overlap counts, message counts by role, character counts and comma/cedilla counts, and `person_name_messages` / `person_name_spans` only when the person-name screen is enabled. `invalid_records` counts decoding/JSON/schema/required-field failures before duplicate/overlap checks. It is not the complement of `valid_conversations` because valid conversation shape and metadata validity are distinct. Message and character statistics include repeats and structurally valid conversations with missing metadata. `characters` counts Unicode code points, not bytes, graphemes or tokens.
 - `summary`: issue counts (not record counts), by severity and code.
-- `findings`: severity, code, split and line, optionally message index, field name, first split and first line. Limited as described above. No automated edits.
+- `findings`: severity, code, split and line, optionally message index, field name, first split and first line, and for `PERSON_NAME_CANDIDATE` `span_count` and up to five `spans`. Limited as described above. No automated edits.
 
 Reports are sorted for stable output; findings are emitted in input traversal order. The algorithm streams lines but retains fingerprints and a bounded number of findings; memory is O(unique valid conversations) plus the parsed form of one line. No complete hostile-input security evaluation has been done.
 
+## Person-name screening (experimental, opt-in)
+
+Structured identifiers such as CNP, IBAN, phone numbers and e-mail addresses have fixed formats and are easy to match; person names do not. This screen reports **where** a message seems to contain a person's name, so that a reviewer can look at it. It never masks, rewrites or removes text; masking remains the pipeline's job.
+
+```sh
+python -m rai_sft_qa local_data/train.jsonl --screen person-names > local_reports/audit-report.json
+```
+
+Without `--screen` the report is exactly as before. With it, every message that passes the role and content checks is screened, including messages of records later rejected for their turn order. Each message with candidates gets one `PERSON_NAME_CANDIDATE` warning with `span_count` and up to five `spans`, each `{start, end, rule}`. Offsets are Python string (code point) indices into the message content, end-exclusive. The report never contains the matched text or the words around it. `config.screens` records the profile (`{"person-names": "ro-person-v1"}`), and each split gains `person_name_messages` and `person_name_spans`.
+
+A candidate is not proof of personal data, and no candidates is not proof that there is none. Treat the warning as a request for human review. Like any warning, it makes the exit code `1` only with `--fail-on-warning`.
+
+**Profile `ro-person-v1`** (`rai_sft_qa/screening.py`) is deterministic and rule-based, with no model and no network. It uses:
+
+- a self-authored lexicon of 245 common Romanian given names (with standard diminutives) and 111 common surnames. Surnames ending in `-escu`, `-eanu`, `-ianu`, `-ache` or `-oiu` are left out of the list, because a suffix rule recognises them;
+- context cues: titles and their abbreviations (`dl.`, `dna.`, `dr.`, `prof.`, …), kinship and role nouns (`fratele`, `colega`, `familia`, …), and the genitive article `lui`;
+- blockers for place, street, institution and organisation names (`strada`, `Colegiul`, `Spitalul`, `Sf.`, a trailing `SRL`, …). In these, a person's name is not a mention of that person.
+
+Inflected forms are matched through a small set of candidate base forms (`Mariei` → `maria`, `Popescului` → `popescu`, `Radule` → `radu`). Matching is insensitive to case, diacritics and the cedilla/comma-below variants, and to decomposed (NFD) text. Letters, case and diacritic folding come from explicit tables for the Latin ranges, not from the Python Unicode database, so the same text gives the same spans on every supported Python version.
+
+Rule ids are `ro-person-v1/<rule>`:
+
+| Rule | Meaning |
+|---|---|
+| `title-cue` | A title or honorific followed by up to three capitalised words. |
+| `kin-cue` | A kinship or role noun followed by up to three capitalised words. |
+| `genitive-cue` | `lui` followed by a lexicon name or a suffixed surname. |
+| `initial-surname` | One to three initials followed by a surname. |
+| `given-surname` | A lexicon given name followed by a capitalised surname-like word. |
+| `surname-pair` | Two capitalised words, one with a surname suffix (or a lexicon surname next to a lexicon given name). |
+| `given-name` | A lexicon given name on its own, unless it is also a common word, a month or a town name (`Victoria`, `August`, `Doina`, `Roman`, …), or the last word of a multi-word proper name (`Alba Iulia`). |
+
+**Measured on the labelled test set** `tests/fixtures/ro_person_names_v1.jsonl` (50 artificial sentences: 32 with 36 names and 18 traps; 14 of the 36 names are outside the lexicon):
+
+| Measure | Result |
+|---|---|
+| Exact-span precision / recall | 36/36 = 1.00 / 36/36 = 1.00 |
+| Overlap recall | 36/36 |
+| Recall on names outside the lexicon | 14/14 |
+| Negative sentences with any span | 0/18 |
+
+The tests fail if exact precision or recall drops below 0.9, overlap recall below 0.95, out-of-lexicon recall below 0.75, or if more than two negative sentences get a span; the predicted spans are also pinned by digest, so any change in behaviour is visible in review. These numbers describe the screen on sentences written by the same author as the rules, so they are an upper bound. A blind set written by someone else is the recommended next step.
+
+**Known limitations.**
+
+- A surname without a recognised suffix is missed after `lui` or next to an ambiguous or out-of-lexicon given name (`lui Obreja`, `Vintilă Obreja`, `Ion Vârlan`). Surname-first pairs without a suffix are missed too.
+- Names written entirely in capitals are found only through the lexicon, a suffix or a cue, and a cue alone carries only the first word after it (`DR. ANA VÂRLAN` → `ANA`).
+- Given names that are also common words are not reported on their own (`Marin a venit`).
+- Names of three or more words may be cut to two (`Ion Luca Caragiale` → `Ion Luca`).
+- Some foreign words end like Romanian surnames (`Apache Kafka`).
+- A capital letter with a period before a name reads as an initial (`vitamina C. Radu` → `C. Radu`).
+- A title abbreviation that really ends a sentence makes the next capitalised word a candidate (`la dr. Rețeta e scumpă` → `Rețeta`), and `Dr. Taberei` reads as a title.
+- A blocker further than one word before the name does not apply (`Școala Nr. 5 Mihai Eminescu`, `Strada lui Ion Popescu`). Lower-case `șos.` is not treated as an abbreviation, and a capital `SF.` in mixed-case text blocks only before a word in capitals (`De SF. Andrei` → `Andrei`). In capitals, `SF.` and `SOS.` always block the next name.
+- In all-caps text a company marker counts only right after the name (`ION POPESCU CONSTRUCT SRL` → `ION POPESCU`).
+- Dotted company markers (`S.R.L.`) are not recognised.
+- When several rules cover the same words, the lowest-numbered rule in the table above is reported.
+- Memory: screening one message needs up to about 125 bytes per character (about 120 MiB for a 1 MB message). Lower `--max-line-bytes` when screening files with very long messages.
+
+**Test set format and versioning.** One JSON object per line with exactly `id`, `text`, `spans` (`start`, `end`, `label` = `PERSON`, `surface`, `in_lexicon`), `category` and `note`. Every sentence and every name is invented. The file is an artificial software test fixture, like those in `examples/`: it must never be used as training or benchmark data.
+
+Annotation rules:
+
+- A span covers the name only: no titles, no `lui`, no punctuation. Initials keep their period.
+- Contiguous given names and surnames form one span.
+- Inflected forms are kept as written.
+- In `familia X`, the span is `X`.
+- Names inside place, street, institution and organisation names are not spans.
+
+The set is frozen. Its SHA-256, over LF line endings, is `1240de636311472eb5a5a5c6b0f422a2066a8cbb84004e40f38557cc0702fc68` and is checked by the tests. A change makes a new version (`ro_person_names_v2.jsonl`). A change to the screen's rules makes a new profile name, so that results stay comparable within one name.
+
+Categories:
+
+- positive: `full-name`, `given-cue`, `title-cue`, `genitive-dative`, `vocative`, `hyphenated`, `initials`, `no-diacritics`, `cedilla`, `all-caps`, `multiple-names`, `nfd`, `diminutive`, `family`;
+- negative: `place`, `street-institution`, `organisation`, `common-word`, `sentence-initial`, `holiday-month`.
+
 ## Explicit non-goals / open decisions
 
-- No detection of AI authorship, factual correctness, linguistic fluency, missing diacritics in general, sensitive data, near duplicates, licence validity or legal consent.
+- No detection of AI authorship, factual correctness, linguistic fluency, missing diacritics in general, sensitive data (apart from the opt-in person-name screen, which only points to candidates), near duplicates, licence validity or legal consent.
 - No automatic rewriting, normalization, dataset splitting, or upload.
 - No inference, tokenizer benchmarking, GPU workload or semantic model.
 - No guarantee of clean evaluation data; restricted evaluation access and independent peer review remain necessary.

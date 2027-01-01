@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Opt-in Romanian person-name screening: `--screen person-names` (profile `ro-person-v1`) reports `PERSON_NAME_CANDIDATE` warnings with offsets and rule ids only, never the matched text. Reports without the option are unchanged.
+- Labelled artificial test set `tests/fixtures/ro_person_names_v1.jsonl` (50 sentences) with tests for its format, the screen's measured precision and recall, and report leakage.
+
 ## 0.1.2 — Collaborative preview
 
 Initial community-facing version of the toolkit, following local prototype iterations.
