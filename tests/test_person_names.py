@@ -311,6 +311,14 @@ class TestMetrics(ScreeningTestCase):
             'Radule, vino!': ['Radule'],
         })
 
+    def test_business_names(self):
+        self.check({
+            'Ion Popescu PFA a emis factura.': ['Ion Popescu'],  # a PFA name is the person's own name
+            'Factura vine de la Popescu Ion PFA.': ['Popescu Ion'],
+            'Ion Popescu SRL a emis factura.': [],  # a company named after a person
+            'A venit Pfa Popescu.': [],  # PFA itself is never part of a name
+        })
+
 
 class TestRobustness(ScreeningTestCase):
     def test_linear_time_on_hostile_input(self):

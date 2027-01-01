@@ -171,9 +171,10 @@ concursului trofeului bursei centrului complexului
 sf sfantu sfantul sfanta sfintii sfantului sfintei sfintilor sanziene sos
 """.split())
 # Matched on the original token or its folded form (SRL, Srl, srl), except SA: only in upper case and outside
-# all-caps sentences (written "sa", or in capitals, it is usually să).
-ORG_MARKERS = frozenset("SRL SA PFA SNC SCA ONG".split())
-_ORG_FOLDED = frozenset("srl pfa snc sca ong".split())
+# all-caps sentences (written "sa", or in capitals, it is usually să). PFA is not a marker: the name of a PFA
+# (persoană fizică autorizată) is the person's own name.
+ORG_MARKERS = frozenset("SRL SA SNC SCA ONG".split())
+_ORG_FOLDED = frozenset("srl snc sca ong".split())
 FUNCTION_WORDS = frozenset("""
 a al ai ale am ar are as au ca cu cum cand ce cei cel cele ci cine da dar de din dintre dupa e ea ei el ele
 este eu fi fie fost in intre iar ii il isi la le li lor ma mai mi ne nici nu o or pe pentru prin sa sau se si
@@ -182,7 +183,7 @@ ieri azi astazi maine poimaine acum atunci aici acolo
 luni marti miercuri joi vineri sambata duminica
 ianuarie februarie martie aprilie mai iunie iulie august septembrie octombrie noiembrie decembrie
 """.split())
-STOP_WORDS = BLOCKERS | CUE_WORDS | _ORG_FOLDED | FUNCTION_WORDS
+STOP_WORDS = BLOCKERS | CUE_WORDS | _ORG_FOLDED | FUNCTION_WORDS | {"pfa"}
 
 # Clitics and short auxiliaries written with a hyphen (l-a, i-am, s-a, întrebat-o): split into separate words.
 _CLITICS = frozenset("a ai al am au ati i ii l le li m ma mi n ne o s sa se si t te ti v va".split())
