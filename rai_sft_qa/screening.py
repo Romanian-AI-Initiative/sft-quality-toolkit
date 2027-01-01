@@ -111,11 +111,11 @@ silvana smaranda stefana teofana timotei vasilisa virginia viorela august speran
 
 SURNAMES = frozenset("""
 albu andrei anghel apostol avram baciu badea balan barbu bejan bogdan bratu bucur buzatu calin catana cazacu
-chiriac chirila ciobanu cirstea cojocaru coman constantin cosma cozma craciun cristea damian diaconu dinca dinu
+chiriac chirila ciobanu carstea cirstea cojocaru coman constantin cosma cozma craciun cristea damian diaconu dinca dinu
 dobre draghici dragomir dragu dumitru duta ene filip florea gavrila gheorghe gheorghiu ghita grigore grosu ilie ion
 ionita iordan irimia lazar lungu lupu manea manole marin matei mihai mihaila mihalcea militaru mitrea mocanu
 moldovan moraru musat nastase neacsu neagu nedelcu negru nica nistor oprea pana paraschiv paun pavel petre pintilie
-pirvu pop popa preda radu rosu rusu sandu sava serban simion stan stanciu stefan stoian stoica surdu tanase toma
+parvu pirvu pop popa preda radu rosu rusu sandu sava serban simion stan stanciu stefan stoian stoica surdu tanase toma
 tudor tudose ursu vasile vasiliu vlad vlaicu voicu zaharia zamfir
 """.split())
 

@@ -250,9 +250,19 @@ class TestMetrics(ScreeningTestCase):
             'Am trimis SOS. Ion Popescu a răspuns.': ['Ion Popescu'],  # SOS before a title-case word is not
             'Biserica sf. Nicolae e veche.': [],  # lower-case sf. keeps its period
         }
+        self.check(cases)
+
+    def check(self, cases):
         for text, expected in cases.items():
             with self.subTest(text=text):
                 self.assertEqual([text[p.start:p.end] for p in self.s.screen(text)], expected)
+
+    def test_surnames_spelled_with_a_circumflex(self):
+        self.check({
+            'Dosarul lui Pârvu a fost trimis.': ['Pârvu'],  # listed as pirvu
+            'Raportul a fost semnat de A. Cârstea.': ['A. Cârstea'],  # listed as cirstea
+            'Dosarul lui Pîrvu a fost trimis.': ['Pîrvu'],
+        })
 
 
 class TestRobustness(ScreeningTestCase):

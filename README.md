@@ -96,7 +96,7 @@ A candidate is not proof of personal data, and no candidates is not proof that t
 
 **Profile `ro-person-v1`** (`rai_sft_qa/screening.py`) is deterministic and rule-based, with no model and no network. It uses:
 
-- a self-authored lexicon of 245 common Romanian given names (with standard diminutives) and 111 common surnames. Surnames ending in `-escu`, `-eanu`, `-ianu`, `-ache` or `-oiu` are left out of the list, because a suffix rule recognises them;
+- a self-authored lexicon of 245 common Romanian given names (with standard diminutives) and 113 common surnames (`Pârvu` and `Pîrvu` are both listed: the two spellings fold differently). Surnames ending in `-escu`, `-eanu`, `-ianu`, `-ache` or `-oiu` are left out of the list, because a suffix rule recognises them;
 - context cues: titles and their abbreviations (`dl.`, `dna.`, `dr.`, `prof.`, …), kinship and role nouns (`fratele`, `colega`, `familia`, …), and the genitive article `lui`;
 - blockers for place, street, institution and organisation names (`strada`, `Colegiul`, `Spitalul`, `Sf.`, a trailing `SRL`, …). In these, a person's name is not a mention of that person.
 
