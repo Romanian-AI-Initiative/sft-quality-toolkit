@@ -284,10 +284,18 @@ class TestMetrics(ScreeningTestCase):
             'Dna Ionescu a venit.': ['Ionescu'],
             'Conf. dr. Vârlan predă.': ['Vârlan'],
             'DL VINTILĂ A VENIT.': [],  # documented: an unlisted surname after a weak cue is missed
+            'DR Vârlan a semnat.': [],
             # Oblique forms of blocker nouns.
             'Elevii Școlii Mihai Eminescu au câștigat concursul.': [],
             'Medicii Spitalului Ion Popescu au plecat.': [],
             'Locuitorii Străzii Ion Popescu protestează.': [],
+            'ELEVII ȘCOLII MIHAI EMINESCU AU CÂȘTIGAT.': [],
+            # In lower case a genitive noun usually ends a phrase before the name (no comma needed).
+            'Administratorul firmei Ion Popescu a semnat.': ['Ion Popescu'],
+            'Reprezentantul legal al societății Ion Popescu a semnat.': ['Ion Popescu'],
+            'După finala concursului Maria a plâns.': ['Maria'],
+            'În holul spitalului Ion Popescu aștepta.': ['Ion Popescu'],
+            'Pe peronul gării Maria aștepta.': ['Maria'],
             # Vocative title.
             'Bună ziua, domnule Vârlan, luați loc.': ['Vârlan'],
             'Domnule Președinte, vă scriu.': [],

@@ -98,7 +98,7 @@ The screen recognises mentions of person names, a linguistic category; it does n
 
 - a self-authored lexicon of 245 common Romanian given names (with standard diminutives) and 113 common surnames (`Pârvu` and `Pîrvu` are both listed: the two spellings fold differently). Surnames ending in `-escu`, `-eanu`, `-ianu`, `-ache` or `-oiu` are left out of the list, because a suffix rule recognises them;
 - context cues: titles and their abbreviations (`dl.`, `dna.`, `dr.`, `prof.`, `domnule`, …), office nouns (`Ministrul`, `Primarul`, `Director`, `Profesor`, …), kinship and role nouns (`fratele`, `colega`, `familia`, …), and the genitive article `lui`;
-- blockers for place, street, institution and organisation names, also in the genitive (`strada`, `Străzii`, `Colegiul`, `Spitalului`, `Școlii`, `Sf.`, a trailing `SRL`, …). In these, a person's name is not a mention of that person.
+- blockers for place, street, institution and organisation names (`strada`, `Colegiul`, `Sf.`, a trailing `SRL`, …), and their genitive forms when capitalised as part of the name (`Străzii`, `Spitalului`, `Școlii`; lower-case `firmei` or `spitalului` usually ends a phrase before a name and does not block it). In these, a person's name is not a mention of that person.
 
 Inflected forms are matched through a small set of candidate base forms (`Mariei` → `maria`, `Popescului` → `popescu`, `Radule` → `radu`). The vocative `-le` counts only for a base that does not end in `-a`, so `Sandale` and `Anale` are not read as `Sanda` and `Ana`. Lexicon and suffix lookup is insensitive to case, diacritics and the cedilla/comma-below variants, and to decomposed (NFD) text, but a name must start with a capital letter. Letters, case and diacritic folding come from explicit tables for the Latin ranges, not from the Python Unicode database, so the same text gives the same spans on every supported Python version.
 
@@ -131,7 +131,7 @@ The tests fail if exact precision or recall drops below 0.9, overlap recall belo
 
 - A surname without a recognised suffix is missed after `lui` or next to an ambiguous or out-of-lexicon given name (`lui Obreja`, `Vintilă Obreja`, `Ion Vârlan`). Surname-first pairs without a suffix are missed too, and so is a genitive surname next to an out-of-lexicon word (`Vasilescului Brumaru`): a suffix found only after removing `-lui` does not make a pair, because many common nouns end that way (`Războiului Rece`).
 - Names written entirely in capitals are found only through the lexicon, a suffix or a cue, and a cue alone carries only the first word after it (`DR. ANA VÂRLAN` → `ANA`).
-- After a weak cue, a surname that is neither listed nor suffixed is missed (`Conf. Vârlan`, `DL VINTILĂ`, `Doamna Doctor Vârlan`).
+- After a weak cue, a surname that is neither listed nor suffixed is missed (`Conf. Vârlan`, `DR Vârlan`, `DL VINTILĂ`, `Doamna Doctor Vârlan`).
 - Lower-case and mixed-case names are not reported (`radu morărescu`, `iULIA Dobre`).
 - A surname on its own is not reported (`Popescu a semnat`, `cu Ionescu`), and initials need a listed or suffixed surname after them (`R. M. Sârbu` is missed).
 - At the start of a sentence or after a colon, `Alba Iulia` gives `Iulia`.
