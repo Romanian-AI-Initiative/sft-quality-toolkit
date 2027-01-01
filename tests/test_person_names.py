@@ -1,6 +1,8 @@
-"""Person-name screening: the labelled test set."""
+"""Person-name screening: the labelled test set and the detector's measured quality."""
 import hashlib
 import json
+import re
+import time
 import unittest
 import unicodedata
 from pathlib import Path
@@ -8,6 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SET_PATH = ROOT / 'tests' / 'fixtures' / 'ro_person_names_v1.jsonl'
 SET_SHA256 = '1240de636311472eb5a5a5c6b0f422a2066a8cbb84004e40f38557cc0702fc68'
+PREDICTED_SPANS_SHA256 = '90fb57835ee3734b1b3ecb2398456bd9e736e9e57dca93fcbfbc3ef3bee49ac6'
 
 CATEGORIES = {
     'positive': ('full-name', 'given-cue', 'title-cue', 'genitive-dative', 'vocative', 'hyphenated', 'initials',
@@ -80,6 +83,194 @@ class TestSet(unittest.TestCase):
             nfc = unicodedata.normalize('NFC', r['text'])
             self.assertFalse(any(0x300 <= ord(c) <= 0x36F for c in nfc), r['id'])
         self.assertGreaterEqual(sum(unicodedata.normalize('NFC', r['text']) != r['text'] for r in self.records), 2)
+
+
+def surface_tokens(surface):
+    return [t for t in re.split(r'[\s-]+', surface) if t and not (len(t) == 2 and t.endswith('.'))]
+
+
+def pair_overlaps(gold, pred):
+    """Greedy one-to-one pairing in order of start: pairs sharing at least one code point."""
+    used, matched = set(), 0
+    for g in sorted(gold):
+        for k, p in enumerate(sorted(pred)):
+            if k not in used and p[0] < g[1] and g[0] < p[1]:
+                used.add(k)
+                matched += 1
+                break
+    return matched
+
+
+def measure(records, screen):
+    m = {'tp': 0, 'fp': 0, 'gold': 0, 'overlap': 0, 'oov_gold': 0, 'oov_tp': 0, 'neg_flagged': 0,
+         'stress_flagged': 0, 'per_category': {}, 'predictions': []}
+    for r in records:
+        pred = [(p.start, p.end) for p in screen(r['text'])]
+        m['predictions'].append([r['id'], [list(p) for p in screen(r['text'])]])
+        gold = [(s['start'], s['end']) for s in r['spans']]
+        hits = set(pred) & set(gold)
+        m['tp'] += len(hits)
+        m['fp'] += len(pred) - len(hits)
+        m['gold'] += len(gold)
+        m['overlap'] += pair_overlaps(gold, pred)
+        for s in r['spans']:
+            if not s['in_lexicon']:
+                m['oov_gold'] += 1
+                m['oov_tp'] += (s['start'], s['end']) in hits
+        if not gold and pred:
+            m['neg_flagged'] += 1
+            m['stress_flagged'] += r['id'] in STRESS_NEGATIVE_IDS
+        c = m['per_category'].setdefault(r['category'], [0, 0, 0])  # tp, fp, fn
+        c[0] += len(hits)
+        c[1] += len(pred) - len(hits)
+        c[2] += len(gold) - len(hits)
+    return m
+
+
+def report(m):
+    lines = [f"TP {m['tp']} FP {m['fp']} FN {m['gold'] - m['tp']} (gold {m['gold']}); overlap {m['overlap']}; "
+             f"out-of-lexicon {m['oov_tp']}/{m['oov_gold']}; negatives flagged {m['neg_flagged']} "
+             f"(stress {m['stress_flagged']})"]
+    lines += [f'  {c}: tp {v[0]} fp {v[1]} fn {v[2]}' for c, v in sorted(m['per_category'].items())]
+    return '\n'.join(lines)
+
+
+class ScreeningTestCase(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # Imported here so that TestSet runs on its own before the detector exists.
+        from rai_sft_qa import screening
+        cls.s = screening
+        cls.records = load_set()
+
+
+class TestMetrics(ScreeningTestCase):
+    def test_targets(self):
+        m = measure(self.records, self.s.screen)
+        msg = report(m)
+        predicted = m['tp'] + m['fp']
+        self.assertGreater(predicted, 0, msg)
+        self.assertGreaterEqual(m['tp'] / predicted, 0.90, msg)  # exact precision
+        self.assertGreaterEqual(m['tp'] / m['gold'], 0.90, msg)  # exact recall
+        self.assertGreaterEqual(m['overlap'] / m['gold'], 0.95, msg)
+        self.assertGreaterEqual(m['oov_tp'] / m['oov_gold'], 0.75, msg)
+        self.assertLessEqual(m['neg_flagged'], 2, msg)
+
+    def test_predictions_are_stable_across_python_versions(self):
+        m = measure(self.records, self.s.screen)
+        blob = json.dumps(m['predictions'], ensure_ascii=True, separators=(',', ':')).encode()
+        self.assertEqual(hashlib.sha256(blob).hexdigest(), PREDICTED_SPANS_SHA256, report(m))
+
+    def test_deterministic(self):
+        for r in self.records:
+            self.assertEqual(self.s.screen(r['text']), self.s.screen(r['text']))
+
+    def test_in_lexicon_flags_match_the_lexicon(self):
+        for r in self.records:
+            for span in r['spans']:
+                flag = any(self.s.in_lexicon(self.s.fold(t)) for t in surface_tokens(span['surface']))
+                self.assertEqual(flag, span['in_lexicon'], (r['id'], span['surface']))
+        for word, base in (('Mariei', 'maria'), ('Popescului', 'popescu'), ('Radule', 'radu')):
+            self.assertIn(base, self.s.candidate_bases(self.s.fold(word)))
+
+    def test_rule_ids(self):
+        vocabulary = self.s.CUE_WORDS | self.s.GIVEN_NAMES | self.s.SURNAMES
+        for rule in self.s.RULES:
+            profile, _, name = rule.partition('/')
+            self.assertEqual(profile, self.s.PROFILE)
+            self.assertRegex(name, r'^[a-z]+(-[a-z]+)*$')
+            self.assertFalse(set(name.split('-')) & vocabulary, rule)
+        for r in self.records:
+            self.assertTrue(all(p.rule in self.s.RULES and p.kind == 'PERSON' for p in self.s.screen(r['text'])))
+
+    def test_no_unicode_database(self):
+        source = Path(self.s.__file__).read_text(encoding='utf-8')
+        for needle in ('unicodedata', 'isalpha', 'isupper', 'islower', '.lower(', '.upper(', 'casefold'):
+            self.assertNotIn(needle, source)
+        # U+1DF00 is a letter only since Unicode 14: it must split words and never count as a capital.
+        text = 'Am vorbit cu Ana\U0001DF00Maria azi.'
+        spans = self.s.screen(text)
+        self.assertTrue(all(text[p.start:p.end] in ('Ana', 'Maria') for p in spans), spans)
+        self.assertEqual(self.s.screen('\U0001DF00on Popescu'), self.s.screen(' on Popescu'))
+
+    def test_combining_marks_stay_with_their_letter(self):
+        texts = ['Consultația cu dr. Moca\u0306nescu durează.', 'Salut, Ionut\u0326 Laza\u0306rescu.']
+        for text in texts + [r['text'] for r in self.records]:
+            for p in self.s.screen(text):
+                self.assertFalse(p.end < len(text) and 0x300 <= ord(text[p.end]) <= 0x36F, text)
+                self.assertFalse(0x300 <= ord(text[p.start]) <= 0x36F, text)
+        text = 'Am vorbit cu Ionut\u0326 Stoica.'
+        self.assertEqual([text[p.start:p.end] for p in self.s.screen(text)], ['Ionut\u0326 Stoica'])
+
+    def test_adjacency_and_sentence_boundaries(self):
+        cases = {
+            'Am vorbit cu Andrei, Popa a plecat.': ['Andrei'],  # a comma separates names
+            'Mâine pleacă sora. Plecarea e la opt.': [],  # a period after a non-abbreviation ends the sentence
+            'Am întrebat-o pe mama: Pleci mâine?': [],  # a colon ends the sentence
+            'Dl. Vintilă a sosit.': ['Vintilă'],  # the period of an abbreviation cue is skipped
+            'Raportul lui I. Vârtoianu e gata.': ['I. Vârtoianu'],  # an initial keeps its period
+            'NOTĂ: DNA. ELENA VÂRTOIANU SEMNEAZĂ.': ['ELENA VÂRTOIANU'],  # all caps: cue, lexicon or suffix only
+        }
+        for text, expected in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual([text[p.start:p.end] for p in self.s.screen(text)], expected)
+
+    def test_blockers_and_stop_words_never_join_a_name(self):
+        for text in ('Am ajuns la Sfântu Gheorghe.', 'De Sfântul Andrei am plecat.', 'Spitalul Ion Dinu e nou.',
+                     'Biserica Sfânta Maria e veche.'):
+            self.assertEqual(self.s.screen(text), [], text)
+        text = 'Familia Stoica a sosit.'
+        self.assertEqual([text[p.start:p.end] for p in self.s.screen(text)], ['Stoica'])
+
+    def test_regressions_from_review(self):
+        cases = {
+            'Am mers la bibliotecă. Ion Popescu a venit.': ['Ion Popescu'],  # a blocker does not cross a sentence
+            'Am coborât în gară, Maria Ionescu ne aștepta.': ['Maria Ionescu'],  # nor a comma
+            'Vreau ca Ion Popescu sa vina.': ['Ion Popescu'],  # "sa" (să without diacritics) is not the marker SA
+            'Liceul Teoretic „Ion Creangă” e vechi.': [],  # quotes between a blocker and the name it introduces
+            'Aurora Boreală e frumoasă.': [],  # an ambiguous given name needs a surname-like partner
+            'Camelia a înflorit.': [],
+            'Sună Ionescu mâine.': [],  # a sentence-initial word outside the lexicon is not a partner
+            'Biserica Sf. Nicolae e veche.': [],  # the period of an abbreviated blocker is skipped
+            'De Sf. Andrei plecăm.': [],
+            'Sfintei Maria i s-au adus flori.': [],  # oblique forms of sfânt are blockers
+            'Locuiesc pe Str. Mihai Eminescu nr. 5.': [],
+            'VREAU SA VINA ION POPESCU SA SEMNEZE.': ['ION POPESCU'],  # all caps: SA is "să", not a company marker
+            'Lucrez la Dobrescu Srl de ieri.': [],  # title-case company marker
+            'I-am dat cheia d-lui Vârlan.': ['Vârlan'],  # oblique abbreviated title
+            'Am vorbit cu Sorin\u00a0Bâlc ieri.': ['Sorin\u00a0Bâlc'],  # no-break space inside a name
+            'CONTRACTUL CU ION POPESCU SA E SEMNAT.': ['ION POPESCU'],  # one-letter words do not hide all caps
+            'Mâncăm paste cu sos. Maria a gătit.': ['Maria'],  # "sos" (sauce) is not an abbreviation
+            'Am lucrat la Ion Popescu Construct SRL.': [],  # marker after one more capitalised word
+            'Firma e Vasile Ionescu SRL-D.': [],
+            'SF. NICOLAE E PATRONUL.': [],  # capital SF before a word in capitals is the abbreviation
+            'Am trimis SOS. Ion Popescu a răspuns.': ['Ion Popescu'],  # SOS before a title-case word is not
+            'Biserica sf. Nicolae e veche.': [],  # lower-case sf. keeps its period
+        }
+        for text, expected in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual([text[p.start:p.end] for p in self.s.screen(text)], expected)
+
+
+class TestRobustness(ScreeningTestCase):
+    def test_linear_time_on_hostile_input(self):
+        # Each piece is timed on its own: a run that never completes a name must not be rescanned per token.
+        pieces = {
+            'hyphen chain': 'Ana-' * 50000 + 'Maria',
+            'initials only': ' I.' * 70000,
+            'surnames only': ' Popescu' * 25000,
+            'abbreviation cues only': ' Dl.' * 50000,
+            'cues without names': ' fratele' * 25000,
+            'capitals only': ' Ana' * 50000,
+            'all caps': ' ANA' * 50000,
+            'mixed': 'Doamna Elena Dobrescu și A. Popa, lui Radu. ' * 5000,
+        }
+        for label, text in pieces.items():
+            with self.subTest(label):
+                self.assertGreaterEqual(len(text), 200_000)
+                started = time.monotonic()
+                self.s.screen(text)
+                self.assertLess(time.monotonic() - started, 10)
 
 
 if __name__ == '__main__':
