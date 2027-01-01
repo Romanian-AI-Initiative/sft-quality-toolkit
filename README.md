@@ -169,6 +169,10 @@ Categories:
 
 Run the test suite and the two fixture commands above to reproduce the expected behaviour. The clean fixture should have no findings; the deliberately defective fixture should report four errors and three warnings and return exit 1. This demonstrates software behaviour on artificial fixtures, not the quality of any real corpus. Linux is the tested platform; Windows and macOS have not been verified.
 
+## Synthetic integrity pilot
+
+`pilots/` holds a separate reference harness for the draft G4 benchmark integrity protocol. It runs on artificial fixtures only and is not part of the toolkit or its command line. See [docs/synthetic-integrity-pilot.md](docs/synthetic-integrity-pilot.md).
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md), the [proposed schema](docs/schema-draft.md) and [ROADMAP.md](ROADMAP.md). All contributors are invited to help define the input contract and review criteria.
