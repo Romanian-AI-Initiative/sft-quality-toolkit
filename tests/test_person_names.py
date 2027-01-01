@@ -319,6 +319,20 @@ class TestMetrics(ScreeningTestCase):
             'A venit Pfa Popescu.': [],  # PFA itself is never part of a name
         })
 
+    def test_documented_limits(self):
+        # Behaviour the README lists as a limitation; a change here needs a README change too.
+        self.check({
+            'Delegatul radu morărescu a semnat.': [],  # a name must start with a capital letter
+            'A semnat iULIA Dobre.': [],
+            'Raportul e semnat de R. M. Sârbu.': [],  # initials need a listed or suffixed surname
+            'Popescu a semnat.': [],  # a surname on its own is not reported
+            'A venit cu Ionescu.': [],
+            'Am fost ieri la Alba Iulia cu trenul.': [],  # the last word of a proper name inside a sentence
+            'Am vorbit cu Buzdugan Ilinca ieri.': [],
+            'Alba Iulia este un oraș frumos.': ['Iulia'],  # at the start of a sentence the exception does not apply
+            'Orașe vizitate: Alba Iulia, Sibiu.': ['Iulia'],
+        })
+
 
 class TestRobustness(ScreeningTestCase):
     def test_linear_time_on_hostile_input(self):

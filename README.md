@@ -100,7 +100,7 @@ The screen recognises mentions of person names, a linguistic category; it does n
 - context cues: titles and their abbreviations (`dl.`, `dna.`, `dr.`, `prof.`, `domnule`, …), office nouns (`Ministrul`, `Primarul`, `Director`, `Profesor`, …), kinship and role nouns (`fratele`, `colega`, `familia`, …), and the genitive article `lui`;
 - blockers for place, street, institution and organisation names, also in the genitive (`strada`, `Străzii`, `Colegiul`, `Spitalului`, `Școlii`, `Sf.`, a trailing `SRL`, …). In these, a person's name is not a mention of that person.
 
-Inflected forms are matched through a small set of candidate base forms (`Mariei` → `maria`, `Popescului` → `popescu`, `Radule` → `radu`). The vocative `-le` counts only for a base that does not end in `-a`, so `Sandale` and `Anale` are not read as `Sanda` and `Ana`. Matching is insensitive to case, diacritics and the cedilla/comma-below variants, and to decomposed (NFD) text. Letters, case and diacritic folding come from explicit tables for the Latin ranges, not from the Python Unicode database, so the same text gives the same spans on every supported Python version.
+Inflected forms are matched through a small set of candidate base forms (`Mariei` → `maria`, `Popescului` → `popescu`, `Radule` → `radu`). The vocative `-le` counts only for a base that does not end in `-a`, so `Sandale` and `Anale` are not read as `Sanda` and `Ana`. Lexicon and suffix lookup is insensitive to case, diacritics and the cedilla/comma-below variants, and to decomposed (NFD) text, but a name must start with a capital letter. Letters, case and diacritic folding come from explicit tables for the Latin ranges, not from the Python Unicode database, so the same text gives the same spans on every supported Python version.
 
 Rule ids are `ro-person-v1/<rule>`:
 
@@ -112,7 +112,7 @@ Rule ids are `ro-person-v1/<rule>`:
 | `initial-surname` | One to three initials followed by a surname. |
 | `given-surname` | A lexicon given name followed by a capitalised surname-like word. |
 | `surname-pair` | Two capitalised words, one with a surname suffix (or a lexicon surname next to a lexicon given name). |
-| `given-name` | A lexicon given name on its own, unless it is also a common word, a month or a town name (`Victoria`, `August`, `Doina`, `Roman`, …), or the last word of a multi-word proper name (`Alba Iulia`). |
+| `given-name` | A lexicon given name on its own, unless it is also a common word, a month or a town name (`Victoria`, `August`, `Doina`, `Roman`, …), or the last word of a multi-word proper name inside a sentence (`la Alba Iulia`, `cu Buzdugan Ilinca`). |
 
 **Measured on the labelled test set** `tests/fixtures/ro_person_names_v1.jsonl` (50 artificial sentences: 32 with 36 names and 18 traps; 14 of the 36 names are outside the lexicon):
 
@@ -123,16 +123,21 @@ Rule ids are `ro-person-v1/<rule>`:
 | Recall on names outside the lexicon | 14/14 |
 | Negative sentences with any span | 0/18 |
 
-The tests fail if exact precision or recall drops below 0.9, overlap recall below 0.95, out-of-lexicon recall below 0.75, or if more than two negative sentences get a span; the predicted spans are also pinned by digest, so any change in behaviour is visible in review. These numbers describe the screen on sentences written by the same author as the rules, so they are an upper bound. A blind set written by someone else is the recommended next step.
+The tests fail if exact precision or recall drops below 0.9, overlap recall below 0.95, out-of-lexicon recall below 0.75, or if more than two negative sentences get a span; the predicted spans are also pinned by digest, so any change in behaviour is visible in review. These numbers describe the screen on sentences written by the same author as the rules, so they are an upper bound.
+
+**Independent challenge set.** Another contributor wrote a 40-sentence set (24 sentences with 25 names, 16 traps; AI-assisted annotation, reviewed by one Romanian speaker) and ran it on commit `f3bbe69`: exact-span precision 16/19 = 0.84, recall 16/25 = 0.64 (95% interval about 0.45–0.80), 2 of 16 negative sentences with a span. The set is not part of this repository. The changes made after that commit address other cases found in the same review and leave these numbers unchanged. The set is small and deliberately hard, and neither set measures performance on real SFT data. Once the rules are adjusted to it, it becomes a development set, and the next independent measurement needs a new unseen set.
 
 **Known limitations.**
 
 - A surname without a recognised suffix is missed after `lui` or next to an ambiguous or out-of-lexicon given name (`lui Obreja`, `Vintilă Obreja`, `Ion Vârlan`). Surname-first pairs without a suffix are missed too, and so is a genitive surname next to an out-of-lexicon word (`Vasilescului Brumaru`): a suffix found only after removing `-lui` does not make a pair, because many common nouns end that way (`Războiului Rece`).
 - Names written entirely in capitals are found only through the lexicon, a suffix or a cue, and a cue alone carries only the first word after it (`DR. ANA VÂRLAN` → `ANA`).
 - After a weak cue, a surname that is neither listed nor suffixed is missed (`Conf. Vârlan`, `DL VINTILĂ`, `Doamna Doctor Vârlan`).
+- Lower-case and mixed-case names are not reported (`radu morărescu`, `iULIA Dobre`).
+- A surname on its own is not reported (`Popescu a semnat`, `cu Ionescu`), and initials need a listed or suffixed surname after them (`R. M. Sârbu` is missed).
+- At the start of a sentence or after a colon, `Alba Iulia` gives `Iulia`.
 - Given names that are also common words are not reported on their own (`Marin a venit`).
 - Names of three or more words may be cut to two (`Ion Luca Caragiale` → `Ion Luca`).
-- Some foreign words end like Romanian surnames (`Apache Kafka`).
+- Some foreign words end like Romanian surnames (`Apache Kafka`, `Apache Spark`).
 - A capital letter with a period before a name reads as an initial (`vitamina C. Radu` → `C. Radu`).
 - A title abbreviation that really ends a sentence makes the next capitalised word a candidate (`la dr. Rețeta e scumpă` → `Rețeta`), and `Dr. Taberei` reads as a title.
 - A blocker further than one word before the name does not apply (`Școala Nr. 5 Mihai Eminescu`, `Strada lui Ion Popescu`). Lower-case `șos.` is not treated as an abbreviation, and a capital `SF.` in mixed-case text blocks only before a word in capitals (`De SF. Andrei` → `Andrei`). In capitals, `SF.` and `SOS.` always block the next name.
@@ -151,7 +156,7 @@ Annotation rules:
 - In `familia X`, the span is `X`.
 - Names inside place, street, institution and organisation names are not spans.
 
-The set is frozen. Its SHA-256, over LF line endings, is `1240de636311472eb5a5a5c6b0f422a2066a8cbb84004e40f38557cc0702fc68` and is checked by the tests. A change makes a new version (`ro_person_names_v2.jsonl`). A change to the screen's rules makes a new profile name, so that results stay comparable within one name.
+The set is frozen. Its SHA-256, over LF line endings, is `1240de636311472eb5a5a5c6b0f422a2066a8cbb84004e40f38557cc0702fc68` and is checked by the tests. A change makes a new version (`ro_person_names_v2.jsonl`). Once released, a change to the screen's rules makes a new profile name, so that results stay comparable within one name.
 
 Categories:
 
