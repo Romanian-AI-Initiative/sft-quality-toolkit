@@ -142,7 +142,7 @@ def audit(train: Path, evaluation: Path | None = None, *, messages_key: str = "m
                                         "unique_conversations", "duplicate_records", "train_overlap_records",
                                         "messages", "characters", "romanian_comma_chars", "romanian_cedilla_chars")})
         if screens:
-            counts.update({"person_name_messages": 0, "person_name_spans": 0})
+            counts.update({"person_name_screened_messages": 0, "person_name_messages": 0, "person_name_spans": 0})
         roles: Counter[str] = Counter()
         seen: dict[bytes, int] = {}
         with path.open("rb") as source:
@@ -212,6 +212,7 @@ def audit(train: Path, evaluation: Path | None = None, *, messages_key: str = "m
                     if any(c in content for c in RO_CEDILLA):
                         issue("ROMANIAN_CEDILLA_VARIANT", "warning", message_index=i)
                     if "person-names" in screens:
+                        counts["person_name_screened_messages"] += 1
                         found = screening.screen(content)
                         if found:
                             counts["person_name_messages"] += 1

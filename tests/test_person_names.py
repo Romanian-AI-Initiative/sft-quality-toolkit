@@ -347,6 +347,8 @@ class TestAudit(unittest.TestCase):
                           {'role': 'user', 'content': 'Salut.'},
                           {'role': 'assistant', 'content': 'I-am scris lui Radu Dinu.'}]},
             {'messages': [{'role': 'assistant', 'content': 'Vorbește cu Andrei Popa.'}]},  # invalid turn order
+            {'messages': [{'role': 'tool', 'content': 'Ion Popa.'},  # invalid role: not screened
+                          {'role': 'user', 'content': 'Salut.'}]},
         ]
         report = self.audit(self.write(rows), screens=('person-names',))
         found = [(f['line'], f['message_index']) for f in report['findings'] if f['code'] == 'PERSON_NAME_CANDIDATE']
@@ -354,6 +356,7 @@ class TestAudit(unittest.TestCase):
         self.assertIn('INVALID_TURN_SEQUENCE', report['summary']['by_code'])
         stats = report['splits']['train']
         self.assertEqual((stats['person_name_messages'], stats['person_name_spans']), (3, 3))
+        self.assertEqual(stats['person_name_screened_messages'], 5)  # every message that passes role and content checks
         self.assertEqual(stats['messages'], 3)  # valid conversations only, unchanged meaning
 
     def test_findings_limit_applies(self):
@@ -366,6 +369,7 @@ class TestAudit(unittest.TestCase):
         report = self.audit(self.write(self.set_as_conversations()))
         self.assertNotIn('screens', report['config'])
         self.assertNotIn('person_name_messages', report['splits']['train'])
+        self.assertNotIn('person_name_screened_messages', report['splits']['train'])
         self.assertNotIn('PERSON_NAME_CANDIDATE', report['summary']['by_code'])
 
     def test_unknown_screen_is_a_configuration_error(self):
