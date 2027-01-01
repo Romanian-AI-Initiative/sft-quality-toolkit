@@ -300,7 +300,7 @@ class TestMetrics(ScreeningTestCase):
             'Locuiește la capătul străzii Tudor Albescu.': [],
             'Intrarea parcului Sorin Vlăduțeanu e închisă.': [],
             'Elevii liceului Tudor Albescu au câștigat.': [],
-            # Quotes or a capitalised descriptor after a lower-case noun still introduce a proper name.
+            # Quotes after a lower-case noun, or a capitalised word after a lower-case place noun, introduce a proper name.
             'Elevii școlii „Sorin Vlăduțeanu” au venit.': [],
             'Medicii spitalului „Ion Popescu” au plecat.': [],
             'Elevii școlii Gimnaziale Tudor Albescu au venit.': [],
@@ -309,6 +309,7 @@ class TestMetrics(ScreeningTestCase):
             'Directorul firmei Dacia Ion Popescu a semnat.': ['Ion Popescu'],
             # A closing quote ends an earlier phrase; only an opening one introduces a proper name.
             'Am citit „raportul firmei” Ion Popescu a semnat.': ['Ion Popescu'],
+            'Am citit "raportul firmei" Ion Popescu a semnat.': ['Ion Popescu'],
             # Vocative title.
             'Bună ziua, domnule Vârlan, luați loc.': ['Vârlan'],
             'Domnule Președinte, vă scriu.': [],

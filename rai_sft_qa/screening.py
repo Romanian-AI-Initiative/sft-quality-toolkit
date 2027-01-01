@@ -171,7 +171,7 @@ strazii aleii bulevardului caii soselei pietei splaiului intrarii cartierului pa
 municipiului judetului scolii liceului colegiului gimnaziului
 """.split())
 # The other genitive forms often end a phrase before a name (administratorul firmei Ion Popescu), so they block only
-# when capitalised, in an all-caps sentence, or before an opening quote (spitalului „Ion Popescu”).
+# when capitalised, in an all-caps sentence, or before a quote mark that opens the name (spitalului „Ion Popescu”).
 OBLIQUE_BLOCKERS = frozenset("""
 stadionului salii universitatii facultatii academiei institutului spitalului clinicii policlinicii bibliotecii
 muzeului teatrului operei filarmonicii podului garii aeroportului portului regiunii firmei companiei societatii
@@ -311,7 +311,6 @@ def _period_abbreviation(word: str, folded: str, following: str) -> bool:
 
 
 _QUOTES = "\"'„”“«»"
-_OPENING_QUOTES = "\"'„“«"
 
 
 def _adjacent(left: _Token, right: _Token, *, after_cue: bool = False, quotes: bool = False) -> bool:
@@ -366,7 +365,7 @@ def screen(text: str) -> list[Span]:
         return True
 
     def blocker(k: int, *, marked: bool = False) -> bool:
-        """A blocker word; a lower-case OBLIQUE_BLOCKERS form only when ``marked`` (an opening quote follows)."""
+        """A blocker word; a lower-case OBLIQUE_BLOCKERS form only when ``marked`` (a quote mark opens right at the name)."""
         t = toks[k]
         if t.folded in BLOCKERS or t.folded in PLACE_BLOCKERS:
             return True
@@ -375,7 +374,7 @@ def screen(text: str) -> list[Span]:
     def blocked(a: int, b: int) -> bool:
         """A blocker directly before the run (optionally with one capitalised word between, quotes allowed), or an
         organisation marker directly after it."""
-        quoted = any(c in _OPENING_QUOTES for c in toks[a].gap)
+        quoted = toks[a].gap[-1:] != "" and toks[a].gap[-1] in _QUOTES  # a quote mark right before the name
         if a >= 1 and blocker(a - 1, marked=quoted) and _adjacent(toks[a - 1], toks[a], after_cue=True, quotes=True):
             return True
         if a >= 2 and blocker(a - 2) and capital(a - 1) \
