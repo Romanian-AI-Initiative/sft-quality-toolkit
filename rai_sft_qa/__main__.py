@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import TextIO
 
 from . import __version__
-from .audit import MAX_FINDINGS_PER_CODE, MAX_LINE_BYTES, AuditConfigError, audit
+from .audit import MAX_FINDINGS_PER_CODE, MAX_LINE_BYTES, SCREENS, AuditConfigError, audit
 
 
 def _is_input(stream: TextIO, paths: list[Path]) -> bool:
@@ -41,6 +41,9 @@ def main(argv: list[str] | None = None) -> int:
                         help="Detailed findings kept per code; counters and exit code are unaffected (default: %(default)s)")
     parser.add_argument("--max-line-bytes", type=int, default=MAX_LINE_BYTES, metavar="N",
                         help="Reject longer physical lines without parsing them (default: %(default)s)")
+    parser.add_argument("--screen", action="append", default=[], choices=sorted(SCREENS), metavar="NAME",
+                        help="Opt-in screen reporting candidate locations only, no text; repeat as needed "
+                             "(available: %(choices)s)")
     parser.add_argument("--version", action="version", version=__version__)
     args = parser.parse_args(argv)
     paths = [p for p in (args.train, args.eval) if p is not None]
@@ -53,7 +56,8 @@ def main(argv: list[str] | None = None) -> int:
             raise AuditConfigError("standard output is an input file; nothing was written to it by this program, "
                                    "but a '>' redirection has already emptied it.")
         result = audit(args.train, args.eval, messages_key=args.messages_key, required_fields=tuple(args.require_field),
-                       max_findings_per_code=args.max_findings_per_code, max_line_bytes=args.max_line_bytes)
+                       max_findings_per_code=args.max_findings_per_code, max_line_bytes=args.max_line_bytes,
+                       screens=tuple(args.screen))
         report = json.dumps(result, ensure_ascii=True, indent=2, sort_keys=True, allow_nan=False)
     except (OSError, AuditConfigError) as exc:
         print(f"Audit could not run: {exc}", file=sys.stderr)

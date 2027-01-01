@@ -1,7 +1,10 @@
-"""Person-name screening: the labelled test set and the detector's measured quality."""
+"""Person-name screening: the labelled test set, the detector's measured quality, and the audit integration."""
 import hashlib
 import json
 import re
+import subprocess
+import sys
+import tempfile
 import time
 import unittest
 import unicodedata
@@ -271,6 +274,119 @@ class TestRobustness(ScreeningTestCase):
                 started = time.monotonic()
                 self.s.screen(text)
                 self.assertLess(time.monotonic() - started, 10)
+
+
+class TestAudit(unittest.TestCase):
+    def setUp(self):
+        from rai_sft_qa.audit import audit
+        self.audit = audit
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.records = load_set()
+
+    def write(self, rows):
+        path = self.root / 'train.jsonl'
+        path.write_text(''.join(json.dumps(r, ensure_ascii=False) + '\n' for r in rows), encoding='utf-8')
+        return path
+
+    def set_as_conversations(self):
+        return [{'messages': [{'role': 'user', 'content': r['text']},
+                              {'role': 'assistant', 'content': 'Răspuns fictiv.'}]} for r in self.records]
+
+    def test_warnings_carry_locations_only(self):
+        from rai_sft_qa import screening
+        path = self.write(self.set_as_conversations())
+        report = self.audit(path, screens=('person-names',))
+        expected = [(i + 1, screening.screen(r['text'])) for i, r in enumerate(self.records)]
+        expected = [(line, spans) for line, spans in expected if spans]
+        found = [f for f in report['findings'] if f['code'] == 'PERSON_NAME_CANDIDATE']
+        self.assertEqual([f['line'] for f in found], [line for line, _ in expected])
+        for f, (_, spans) in zip(found, expected):
+            self.assertEqual(f['severity'], 'warning')
+            self.assertEqual(f['message_index'], 0)
+            self.assertEqual(f['span_count'], len(spans))
+            self.assertEqual(f['spans'], [{'start': p.start, 'end': p.end, 'rule': p.rule} for p in spans][:5])
+        stats = report['splits']['train']
+        self.assertEqual(stats['person_name_messages'], len(expected))
+        self.assertEqual(stats['person_name_spans'], sum(len(s) for _, s in expected))
+        self.assertEqual(report['config']['screens'], {'person-names': 'ro-person-v1'})
+
+    def test_report_leaks_no_names_or_cues(self):
+        from rai_sft_qa import screening
+        report = self.audit(self.write(self.set_as_conversations()), screens=('person-names',))
+        values = []
+
+        def walk(node):
+            if isinstance(node, dict):
+                for v in node.values():
+                    walk(v)
+            elif isinstance(node, list):
+                for v in node:
+                    walk(v)
+            elif isinstance(node, str):
+                values.append(node)
+        walk(report)
+        words = {s['surface'] for r in self.records for s in r['spans']} | set(screening.CUE_WORDS)
+        for value in values:
+            for word in words:
+                self.assertIsNone(re.search(rf'(?<!\w){re.escape(word)}(?!\w)', value, re.IGNORECASE), (word, value))
+
+    def test_span_list_is_capped(self):
+        text = 'Au venit Ana Dobrescu, Ion Popa, Elena Stoica, Radu Dinu, Maria Pop, Dan Ene și Vasile Toma.'
+        report = self.audit(self.write([{'messages': [{'role': 'user', 'content': text},
+                                                      {'role': 'assistant', 'content': 'Bine.'}]}]),
+                            screens=('person-names',))
+        (f,) = [f for f in report['findings'] if f['code'] == 'PERSON_NAME_CANDIDATE']
+        self.assertEqual(f['span_count'], 7)
+        self.assertEqual(len(f['spans']), 5)
+
+    def test_every_role_and_rejected_records_are_screened(self):
+        rows = [
+            {'messages': [{'role': 'system', 'content': 'Ești asistentul doamnei Elena Dobrescu.'},
+                          {'role': 'user', 'content': 'Salut.'},
+                          {'role': 'assistant', 'content': 'I-am scris lui Radu Dinu.'}]},
+            {'messages': [{'role': 'assistant', 'content': 'Vorbește cu Andrei Popa.'}]},  # invalid turn order
+        ]
+        report = self.audit(self.write(rows), screens=('person-names',))
+        found = [(f['line'], f['message_index']) for f in report['findings'] if f['code'] == 'PERSON_NAME_CANDIDATE']
+        self.assertEqual(found, [(1, 0), (1, 2), (2, 0)])
+        self.assertIn('INVALID_TURN_SEQUENCE', report['summary']['by_code'])
+        stats = report['splits']['train']
+        self.assertEqual((stats['person_name_messages'], stats['person_name_spans']), (3, 3))
+        self.assertEqual(stats['messages'], 3)  # valid conversations only, unchanged meaning
+
+    def test_findings_limit_applies(self):
+        report = self.audit(self.write(self.set_as_conversations()), screens=('person-names',), max_findings_per_code=1)
+        kept = [f for f in report['findings'] if f['code'] == 'PERSON_NAME_CANDIDATE']
+        self.assertEqual(len(kept), 1)
+        self.assertTrue(report['findings_retention']['truncated'])
+
+    def test_off_by_default(self):
+        report = self.audit(self.write(self.set_as_conversations()))
+        self.assertNotIn('screens', report['config'])
+        self.assertNotIn('person_name_messages', report['splits']['train'])
+        self.assertNotIn('PERSON_NAME_CANDIDATE', report['summary']['by_code'])
+
+    def test_unknown_screen_is_a_configuration_error(self):
+        from rai_sft_qa.audit import AuditConfigError
+        with self.assertRaises(AuditConfigError):
+            self.audit(self.write(self.set_as_conversations()), screens=('iban',))
+
+    def run_cli(self, *args):
+        return subprocess.run([sys.executable, '-B', '-m', 'rai_sft_qa', *args], cwd=ROOT, capture_output=True,
+                              text=True)
+
+    def test_cli(self):
+        path = self.write(self.set_as_conversations())
+        ok = self.run_cli(str(path), '--screen', 'person-names')
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        self.assertIn('PERSON_NAME_CANDIDATE', json.loads(ok.stdout)['summary']['by_code'])
+        self.assertEqual(self.run_cli(str(path), '--screen', 'person-names', '--fail-on-warning').returncode, 1)
+        bad = self.run_cli(str(self.root / 'missing.jsonl'), '--screen', 'nope')
+        self.assertEqual(bad.returncode, 2)
+        self.assertIn('invalid choice', bad.stderr)
+        self.assertEqual(bad.stdout, '')
 
 
 if __name__ == '__main__':
