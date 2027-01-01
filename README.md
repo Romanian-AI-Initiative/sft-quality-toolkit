@@ -127,7 +127,7 @@ The tests fail if exact precision or recall drops below 0.9, overlap recall belo
 
 **Known limitations.**
 
-- A surname without a recognised suffix is missed after `lui` or next to an ambiguous or out-of-lexicon given name (`lui Obreja`, `Vintilă Obreja`, `Ion Vârlan`). Surname-first pairs without a suffix are missed too.
+- A surname without a recognised suffix is missed after `lui` or next to an ambiguous or out-of-lexicon given name (`lui Obreja`, `Vintilă Obreja`, `Ion Vârlan`). Surname-first pairs without a suffix are missed too, and so is a genitive surname next to an out-of-lexicon word (`Vasilescului Brumaru`): a suffix found only after removing `-lui` does not make a pair, because many common nouns end that way (`Războiului Rece`).
 - Names written entirely in capitals are found only through the lexicon, a suffix or a cue, and a cue alone carries only the first word after it (`DR. ANA VÂRLAN` → `ANA`).
 - Given names that are also common words are not reported on their own (`Marin a venit`).
 - Names of three or more words may be cut to two (`Ion Luca Caragiale` → `Ion Luca`).

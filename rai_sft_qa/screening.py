@@ -427,10 +427,13 @@ def _given(folded: str) -> bool:
     return all(_in(GIVEN_NAMES, p) for p in folded.split("-"))
 
 
-def _suffixed(folded: str) -> bool:
-    """A word (or hyphenated part) with a high-precision Romanian surname suffix."""
+def _suffixed(folded: str, *, genitive: bool = True) -> bool:
+    """A word (or hyphenated part) with a high-precision Romanian surname suffix. With ``genitive=False`` the base
+    left after removing ``-lui`` does not count: many common nouns end in ``-oiului``/``-eanului`` (Războiului)."""
     return any(base.endswith(s) and len(base) > len(s) + 1
-               for part in folded.split("-") for base in candidate_bases(part) for s in SURNAME_SUFFIXES)
+               for part in folded.split("-") for base in candidate_bases(part)
+               if genitive or not (part.endswith("lui") and base == part[:-3])
+               for s in SURNAME_SUFFIXES)
 
 
 def _surnamish(folded: str) -> bool:
@@ -440,7 +443,8 @@ def _surnamish(folded: str) -> bool:
 
 def _pair(left: str, right: str) -> bool:
     """Two adjacent capitalised words read as a name: one has a surname suffix, or one is a lexicon surname and the
-    other a lexicon given name (a lexicon surname next to an arbitrary capitalised word is too weak)."""
-    if _suffixed(left) or _suffixed(right):
+    other a lexicon given name (a lexicon surname next to an arbitrary capitalised word is too weak). A suffix
+    found only after removing the genitive ``-lui`` is not enough on its own (Războiului Rece, Oceanului Atlantic)."""
+    if _suffixed(left, genitive=False) or _suffixed(right, genitive=False):
         return True
     return (_surnamish(left) and _given(right)) or (_surnamish(right) and _given(left))

@@ -264,6 +264,14 @@ class TestMetrics(ScreeningTestCase):
             'Dosarul lui Pîrvu a fost trimis.': ['Pîrvu'],
         })
 
+    def test_genitive_common_nouns_are_not_surnames(self):
+        self.check({
+            'După sfârșitul Războiului Rece a urmat o perioadă nouă.': [],  # razboi-ului, not a -oiu surname
+            'Am navigat pe apele Oceanului Atlantic.': [],  # ocean-ului, not an -eanu surname
+            'Casa Ionescului Radu e nouă.': ['Ionescului Radu'],  # a genitive surname next to a given name
+            'Cartea lui Popescului e nouă.': ['Popescului'],
+        })
+
 
 class TestRobustness(ScreeningTestCase):
     def test_linear_time_on_hostile_input(self):
