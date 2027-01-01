@@ -361,6 +361,23 @@ class TestAudit(unittest.TestCase):
         self.assertEqual(stats['person_name_screened_messages'], 5)  # every message that passes role and content checks
         self.assertEqual(stats['messages'], 3)  # valid conversations only, unchanged meaning
 
+    def test_long_messages_are_counted_not_screened(self):
+        from unittest import mock
+        from rai_sft_qa import audit as audit_module
+        self.assertEqual(audit_module.MAX_SCREEN_CHARS, 1_000_000)
+        at_cap = 'Ion Popa a venit.'
+        rows = [{'messages': [{'role': 'user', 'content': at_cap},
+                              {'role': 'assistant', 'content': at_cap + ' '}]}]  # one character over the cap
+        with mock.patch.object(audit_module, 'MAX_SCREEN_CHARS', len(at_cap)):
+            report = self.audit(self.write(rows), screens=('person-names',))
+        found = [f['message_index'] for f in report['findings'] if f['code'] == 'PERSON_NAME_CANDIDATE']
+        self.assertEqual(found, [0])
+        stats = report['splits']['train']
+        self.assertEqual((stats['person_name_screened_messages'], stats['person_name_unscreened_messages']), (1, 1))
+        # Screened and unscreened together are every message that passes the role and content checks.
+        self.assertEqual(stats['person_name_screened_messages'] + stats['person_name_unscreened_messages'], 2)
+        self.assertNotIn('person_name_unscreened_messages', self.audit(self.write(rows))['splits']['train'])
+
     def test_findings_limit_applies(self):
         report = self.audit(self.write(self.set_as_conversations()), screens=('person-names',), max_findings_per_code=1)
         kept = [f for f in report['findings'] if f['code'] == 'PERSON_NAME_CANDIDATE']

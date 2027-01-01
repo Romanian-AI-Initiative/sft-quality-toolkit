@@ -18,6 +18,8 @@ MAX_FINDINGS_PER_CODE = 1000
 MAX_LINE_BYTES = 16 * 1024 * 1024
 SCREENS = {"person-names": screening}  # opt-in screens: name -> module with PROFILE and screen(text)
 MAX_SPANS_PER_FINDING = 5
+# Longer messages are counted, not screened: screening needs up to about 140 bytes per character.
+MAX_SCREEN_CHARS = 1_000_000
 OVERLAP_NOTICE = ("Only structurally valid conversations with identical ordered role/content pairs are matched. "
                   "Absence of exact overlap does not certify contamination-free evaluation.")
 
@@ -143,7 +145,8 @@ def audit(train: Path, evaluation: Path | None = None, *, messages_key: str = "m
                                         "unique_conversations", "duplicate_records", "train_overlap_records",
                                         "messages", "characters", "romanian_comma_chars", "romanian_cedilla_chars")})
         if screens:
-            counts.update({"person_name_screened_messages": 0, "person_name_messages": 0, "person_name_spans": 0})
+            counts.update({"person_name_screened_messages": 0, "person_name_unscreened_messages": 0,
+                           "person_name_messages": 0, "person_name_spans": 0})
         roles: Counter[str] = Counter()
         seen: dict[bytes, int] = {}
         with path.open("rb") as source:
@@ -212,7 +215,9 @@ def audit(train: Path, evaluation: Path | None = None, *, messages_key: str = "m
                         issue("NON_NFC_TEXT", "warning", message_index=i)
                     if any(c in content for c in RO_CEDILLA):
                         issue("ROMANIAN_CEDILLA_VARIANT", "warning", message_index=i)
-                    if "person-names" in screens:
+                    if "person-names" in screens and len(content) > MAX_SCREEN_CHARS:
+                        counts["person_name_unscreened_messages"] += 1
+                    elif "person-names" in screens:
                         counts["person_name_screened_messages"] += 1
                         found = screening.screen(content)
                         if found:
