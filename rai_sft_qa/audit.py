@@ -132,6 +132,7 @@ def audit(train: Path, evaluation: Path | None = None, *, messages_key: str = "m
         if span_count is not None:
             item["span_count"] = span_count
             item["spans"] = spans
+            item["spans_truncated"] = span_count > len(spans or ())
         findings.append(item)
 
     inputs = [("train", train)]

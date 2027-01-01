@@ -307,6 +307,7 @@ class TestAudit(unittest.TestCase):
             self.assertEqual(f['message_index'], 0)
             self.assertEqual(f['span_count'], len(spans))
             self.assertEqual(f['spans'], [{'start': p.start, 'end': p.end, 'rule': p.rule} for p in spans][:5])
+            self.assertEqual(f['spans_truncated'], len(spans) > 5)
         stats = report['splits']['train']
         self.assertEqual(stats['person_name_messages'], len(expected))
         self.assertEqual(stats['person_name_spans'], sum(len(s) for _, s in expected))
@@ -340,6 +341,7 @@ class TestAudit(unittest.TestCase):
         (f,) = [f for f in report['findings'] if f['code'] == 'PERSON_NAME_CANDIDATE']
         self.assertEqual(f['span_count'], 7)
         self.assertEqual(len(f['spans']), 5)
+        self.assertTrue(f['spans_truncated'])
 
     def test_every_role_and_rejected_records_are_screened(self):
         rows = [
