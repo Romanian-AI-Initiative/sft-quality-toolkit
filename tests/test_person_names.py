@@ -272,6 +272,45 @@ class TestMetrics(ScreeningTestCase):
             'Cartea lui Popescului e nouă.': ['Popescului'],
         })
 
+    def test_cues_and_blockers(self):
+        self.check({
+            # An abbreviation in capitals without its period, or conf., is a weak cue: it needs a known or
+            # suffixed name after it.
+            'Procurorii DNA Ploiești au deschis o anchetă.': [],
+            'Textul este conf. Legii nr. 123.': [],
+            'DR IONESCU A SEMNAT.': ['IONESCU'],
+            'DL PAMFIL ȘERBĂNESCU A VENIT.': ['PAMFIL ȘERBĂNESCU'],
+            'DNA. ELENA VÂRTOIANU A VENIT.': ['ELENA VÂRTOIANU'],
+            'Dna Ionescu a venit.': ['Ionescu'],
+            'Conf. dr. Vârlan predă.': ['Vârlan'],
+            'DL VINTILĂ A VENIT.': [],  # documented: an unlisted surname after a weak cue is missed
+            # Oblique forms of blocker nouns.
+            'Elevii Școlii Mihai Eminescu au câștigat concursul.': [],
+            'Medicii Spitalului Ion Popescu au plecat.': [],
+            'Locuitorii Străzii Ion Popescu protestează.': [],
+            # Vocative title.
+            'Bună ziua, domnule Vârlan, luați loc.': ['Vârlan'],
+            'Domnule Președinte, vă scriu.': [],
+            'Stimate Domnule Profesor, vă scriu.': [],
+            # Office nouns are weak title cues: the word after them must be a known or suffixed name.
+            'Doamna Director a semnat.': [],
+            'Directorul General a semnat.': [],
+            'Primarul Capitalei a vorbit.': [],
+            'Domnul Profesor Ionescu predă.': ['Ionescu'],
+            'Am vorbit cu Profesor Ionescu ieri.': ['Ionescu'],
+            'A venit Inspector Popescu.': ['Popescu'],
+            'Prof. Doctor Ionescu predă.': ['Ionescu'],
+            'Profesor Maria Ionescu predă.': ['Maria Ionescu'],
+            'Ministrul Sănătății Ion Popescu a venit.': ['Ion Popescu'],
+            'Primarul Capitalei Ion Popescu a vorbit.': ['Ion Popescu'],
+            'Președintele Senatului Ion Popescu a vorbit.': ['Ion Popescu'],
+            'Doamna Doctor Vârlan a venit.': [],  # documented: an unlisted surname after an office noun is missed
+            # The vocative -le belongs to masculine names; Sandale and Anale are not Sanda and Ana.
+            'Sandale noi am cumpărat ieri.': [],
+            'Anale de istorie au apărut ieri.': [],
+            'Radule, vino!': ['Radule'],
+        })
+
 
 class TestRobustness(ScreeningTestCase):
     def test_linear_time_on_hostile_input(self):

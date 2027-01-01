@@ -97,16 +97,16 @@ A candidate is not proof of personal data, and no candidates is not proof that t
 **Profile `ro-person-v1`** (`rai_sft_qa/screening.py`) is deterministic and rule-based, with no model and no network. It uses:
 
 - a self-authored lexicon of 245 common Romanian given names (with standard diminutives) and 113 common surnames (`Pârvu` and `Pîrvu` are both listed: the two spellings fold differently). Surnames ending in `-escu`, `-eanu`, `-ianu`, `-ache` or `-oiu` are left out of the list, because a suffix rule recognises them;
-- context cues: titles and their abbreviations (`dl.`, `dna.`, `dr.`, `prof.`, …), kinship and role nouns (`fratele`, `colega`, `familia`, …), and the genitive article `lui`;
-- blockers for place, street, institution and organisation names (`strada`, `Colegiul`, `Spitalul`, `Sf.`, a trailing `SRL`, …). In these, a person's name is not a mention of that person.
+- context cues: titles and their abbreviations (`dl.`, `dna.`, `dr.`, `prof.`, `domnule`, …), office nouns (`Ministrul`, `Primarul`, `Director`, `Profesor`, …), kinship and role nouns (`fratele`, `colega`, `familia`, …), and the genitive article `lui`;
+- blockers for place, street, institution and organisation names, also in the genitive (`strada`, `Străzii`, `Colegiul`, `Spitalului`, `Școlii`, `Sf.`, a trailing `SRL`, …). In these, a person's name is not a mention of that person.
 
-Inflected forms are matched through a small set of candidate base forms (`Mariei` → `maria`, `Popescului` → `popescu`, `Radule` → `radu`). Matching is insensitive to case, diacritics and the cedilla/comma-below variants, and to decomposed (NFD) text. Letters, case and diacritic folding come from explicit tables for the Latin ranges, not from the Python Unicode database, so the same text gives the same spans on every supported Python version.
+Inflected forms are matched through a small set of candidate base forms (`Mariei` → `maria`, `Popescului` → `popescu`, `Radule` → `radu`). The vocative `-le` counts only for a base that does not end in `-a`, so `Sandale` and `Anale` are not read as `Sanda` and `Ana`. Matching is insensitive to case, diacritics and the cedilla/comma-below variants, and to decomposed (NFD) text. Letters, case and diacritic folding come from explicit tables for the Latin ranges, not from the Python Unicode database, so the same text gives the same spans on every supported Python version.
 
 Rule ids are `ro-person-v1/<rule>`:
 
 | Rule | Meaning |
 |---|---|
-| `title-cue` | A title or honorific followed by up to three capitalised words. |
+| `title-cue` | A title or honorific followed by up to three capitalised words. After `conf.` or an abbreviation in capitals without its period (`DNA`, `DR`), one of those words must be a lexicon name or a suffixed surname; after an office noun, the first word must be one. |
 | `kin-cue` | A kinship or role noun followed by up to three capitalised words. |
 | `genitive-cue` | `lui` followed by a lexicon name or a suffixed surname. |
 | `initial-surname` | One to three initials followed by a surname. |
@@ -129,6 +129,7 @@ The tests fail if exact precision or recall drops below 0.9, overlap recall belo
 
 - A surname without a recognised suffix is missed after `lui` or next to an ambiguous or out-of-lexicon given name (`lui Obreja`, `Vintilă Obreja`, `Ion Vârlan`). Surname-first pairs without a suffix are missed too, and so is a genitive surname next to an out-of-lexicon word (`Vasilescului Brumaru`): a suffix found only after removing `-lui` does not make a pair, because many common nouns end that way (`Războiului Rece`).
 - Names written entirely in capitals are found only through the lexicon, a suffix or a cue, and a cue alone carries only the first word after it (`DR. ANA VÂRLAN` → `ANA`).
+- After a weak cue, a surname that is neither listed nor suffixed is missed (`Conf. Vârlan`, `DL VINTILĂ`, `Doamna Doctor Vârlan`).
 - Given names that are also common words are not reported on their own (`Marin a venit`).
 - Names of three or more words may be cut to two (`Ion Luca Caragiale` → `Ion Luca`).
 - Some foreign words end like Romanian surnames (`Apache Kafka`).

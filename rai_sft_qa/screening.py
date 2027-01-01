@@ -137,8 +137,14 @@ PERIOD_ABBREVIATIONS = ABBREVIATION_CUES | frozenset("str bd sos".split())
 # Abbreviations that are also ordinary words (sos = sauce, SOS, SF = sci-fi) keep their period in title case, `sf`
 # also in lower case, and in capitals only when the next word is in capitals too.
 _TITLE_CASE_ONLY = frozenset({"sos", "sf"})
-TITLE_CUES = ABBREVIATION_CUES - {"sf"} | frozenset("""
-domnul domnului doamna doamnei domnisoara domnisoarei doctorul doctorita profesorul profesoara inginerul
+# Office nouns used before a name and in forms of address (Doamna Director, Ministrul Sănătății): weak cues, the word
+# after them must be a lexicon name or carry a surname suffix.
+OFFICE_CUES = frozenset("""
+presedinte presedintele director directorul directoare directoarea ministru ministrul profesor doctor judecator
+primar primarul inspector comisar
+""".split())
+TITLE_CUES = ABBREVIATION_CUES - {"sf"} | OFFICE_CUES | frozenset("""
+domnul domnului domnule doamna doamnei domnisoara domnisoarei doctorul doctorita profesorul profesoara inginerul
 inginera avocatul avocata judecatorul judecatoarea preotul parintele maestrul
 """.split())
 KIN_CUES = frozenset("""
@@ -156,6 +162,12 @@ scoala gimnaziul universitatea facultatea academia institutul spitalul clinica p
 teatrul opera filarmonica parcul podul gara aeroportul portul comuna satul orasul municipiul judetul regiunea
 firma compania societatea fundatia asociatia banca magazinul hotelul restaurantul editura revista ziarul
 biserica manastirea catedrala capela premiul festivalul concursul trofeul bursa centrul complexul
+strazii aleii bulevardului caii soselei pietei splaiului intrarii cartierului stadionului salii colegiului liceului
+scolii gimnaziului universitatii facultatii academiei institutului spitalului clinicii policlinicii bibliotecii
+muzeului teatrului operei filarmonicii parcului podului garii aeroportului portului comunei satului orasului
+municipiului judetului regiunii firmei companiei societatii fundatiei asociatiei bancii magazinului hotelului
+restaurantului editurii revistei ziarului bisericii manastirii catedralei capelei premiului festivalului
+concursului trofeului bursei centrului complexului
 sf sfantu sfantul sfanta sfintii sfantului sfintei sfintilor sanziene sos
 """.split())
 # Matched on the original token or its folded form (SRL, Srl, srl), except SA: only in upper case and outside
@@ -378,7 +390,13 @@ def screen(text: str) -> list[Span]:
                 k = j
                 while k + 1 < n and k - j < 2 and _adjacent(toks[k], toks[k + 1]) and capital(k + 1):
                     k += 1
-                found = (j, k, R_TITLE if t.folded in TITLE_CUES else R_KIN)
+                # Weak cues: conf. (also "conform"), an abbreviation in capitals without its period (DNA is also the
+                # anticorruption directorate), and office nouns. They need a known or suffixed name after them.
+                weak_run = t.folded == "conf" or (t.folded in ABBREVIATION_CUES and _all_upper(t)
+                                                  and not toks[j].gap.startswith("."))
+                if (not weak_run or any(lexical(m) for m in range(j, k + 1))) \
+                        and (t.folded not in OFFICE_CUES or lexical(j)):
+                    found = (j, k, R_TITLE if t.folded in TITLE_CUES else R_KIN)
         elif t.folded in GENITIVE_CUES:
             j = i + 1
             if j < n and _adjacent(t, toks[j]) and capital(j) and lexical(j):
@@ -422,9 +440,15 @@ def screen(text: str) -> list[Span]:
     return spans
 
 
+def _given_part(part: str) -> bool:
+    # The vocative -le belongs to masculine names (Radule): Sandale and Anale are not Sanda and Ana.
+    return any(b in GIVEN_NAMES for b in candidate_bases(part)
+               if not (part.endswith("le") and b == part[:-2] and b.endswith("a")))
+
+
 def _given(folded: str) -> bool:
     """Every hyphenated part is a lexicon given name."""
-    return all(_in(GIVEN_NAMES, p) for p in folded.split("-"))
+    return all(_given_part(p) for p in folded.split("-"))
 
 
 def _suffixed(folded: str, *, genitive: bool = True) -> bool:
