@@ -9,7 +9,7 @@ local_reports/
 # JSON reports are generated locally and must not be committed.
 *.json
 
-# Keep all datasets out by default; only the four artificial fixtures are tracked.
+# Keep all datasets out by default; only the artificial fixtures listed below are tracked.
 *.jsonl
 *.parquet
 *.arrow
@@ -24,5 +24,6 @@ local_reports/
 !/examples/clean_eval.jsonl
 !/examples/audit_train.jsonl
 !/examples/audit_eval.jsonl
+!/pilots/fixtures/synthetic_controls.jsonl
 /examples/corpus_c/
 /reports/
