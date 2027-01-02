@@ -10,6 +10,8 @@ from pathlib import Path
 from typing import Any, BinaryIO, Iterator
 
 from . import __version__
+from .heldout import RULE as HELDOUT_RULE
+from .heldout import load_hash_list, paragraph_digests
 
 RO_CEDILLA = frozenset("ŞşŢţ")
 RO_COMMA = frozenset("ȘșȚț")
@@ -17,6 +19,9 @@ MAX_FINDINGS_PER_CODE = 1000
 MAX_LINE_BYTES = 16 * 1024 * 1024
 OVERLAP_NOTICE = ("Only structurally valid conversations with identical ordered role/content pairs are matched. "
                   "Absence of exact overlap does not certify contamination-free evaluation.")
+HELDOUT_NOTICE = ("Only paragraphs that are exact copies of a held-out paragraph after the rule's normalization match. "
+                  "Absence of matches does not prove that no held-out text is present.")
+HELDOUT_SEVERITY = {"train": "error", "eval": "warning"}
 
 
 class AuditConfigError(ValueError):
@@ -83,12 +88,16 @@ def _nonempty(value: Any) -> bool:
 
 def audit(train: Path, evaluation: Path | None = None, *, messages_key: str = "messages",
           required_fields: tuple[str, ...] = (), max_findings_per_code: int = MAX_FINDINGS_PER_CODE,
-          max_line_bytes: int = MAX_LINE_BYTES) -> dict[str, Any]:
+          max_line_bytes: int = MAX_LINE_BYTES, exclude_hashes: tuple[Path, ...] = ()) -> dict[str, Any]:
     """Audit explicit input splits, without changing, echoing or persisting their content.
 
     Conversation identity means exact equality of ordered role/content pairs, not raw JSON
     bytes. Metadata is ignored for identity. SHA-256 digests are internal only. Limits bound
     the retained findings and the size of one line; counters always cover every issue.
+
+    `exclude_hashes` are published held-out paragraph lists (rule heldout-paragraph-v1, e.g. the
+    tokenizer bake-off's heldout_paragraphs.sha256): a message containing a listed paragraph is
+    an error in the training split and a warning in the evaluation split.
     """
     train = Path(train)
     evaluation = Path(evaluation) if evaluation is not None else None
@@ -99,6 +108,15 @@ def audit(train: Path, evaluation: Path | None = None, *, messages_key: str = "m
     if max_findings_per_code < 0 or not 1 <= max_line_bytes < sys.maxsize:
         raise AuditConfigError("Findings limit must be at least 0 and line limit between 1 and the platform maximum.")
     required_fields = tuple(sorted(set(required_fields)))
+    heldout: set[str] = set()
+    hash_lists: list[dict[str, Any]] = []
+    for hash_path in exclude_hashes:
+        try:
+            hashes, digest = load_hash_list(Path(hash_path))
+        except ValueError as exc:
+            raise AuditConfigError(f"Held-out hash list {hash_path}: {exc}.") from None
+        heldout |= hashes
+        hash_lists.append({"hashes": len(hashes), "sha256": digest})
     findings: list[dict[str, Any]] = []
     by_code: Counter[str] = Counter()
     severities: Counter[str] = Counter()
@@ -128,7 +146,7 @@ def audit(train: Path, evaluation: Path | None = None, *, messages_key: str = "m
     for split, path in inputs:
         counts = Counter({k: 0 for k in ("lines", "parsed_records", "valid_conversations", "invalid_records",
                                         "unique_conversations", "duplicate_records", "train_overlap_records",
-                                        "messages", "characters", "romanian_comma_chars", "romanian_cedilla_chars")})
+                                        "heldout_match_records", "heldout_match_messages", "messages", "characters", "romanian_comma_chars", "romanian_cedilla_chars")})
         roles: Counter[str] = Counter()
         seen: dict[bytes, int] = {}
         with path.open("rb") as source:
@@ -215,6 +233,13 @@ def audit(train: Path, evaluation: Path | None = None, *, messages_key: str = "m
                     counts["characters"] += len(content)
                     counts["romanian_comma_chars"] += sum(map(content.count, RO_COMMA))
                     counts["romanian_cedilla_chars"] += sum(map(content.count, RO_CEDILLA))
+                if heldout:
+                    matched = [i for i, (_, content) in enumerate(pairs)
+                               if any(d in heldout for d in paragraph_digests(content))]
+                    counts["heldout_match_messages"] += len(matched)
+                    counts["heldout_match_records"] += bool(matched)
+                    for i in matched:
+                        issue("HELDOUT_PARAGRAPH_MATCH", HELDOUT_SEVERITY[split], message_index=i)
                 key = _fingerprint(pairs)
                 if key in seen:
                     counts["duplicate_records"] += 1
@@ -240,8 +265,18 @@ def audit(train: Path, evaluation: Path | None = None, *, messages_key: str = "m
             coverage[split] = {"records": s["lines"], "comparable": s["valid_conversations"],
                                "uncompared": s["lines"] - s["valid_conversations"]}
         status = "complete" if all(c["comparable"] and not c["uncompared"] for c in coverage.values()) else "incomplete"
+    # Only structurally valid conversations are checked against the held-out lists, as for overlap.
+    heldout_check: dict[str, Any] = {"status": "disabled", "rule": HELDOUT_RULE, "scope": "exact_normalized_paragraphs",
+                                     "certifies_heldout_free": False, "notice": HELDOUT_NOTICE, "lists": hash_lists,
+                                     "train": None, "eval": None}
+    if heldout:
+        for split, s in stats.items():
+            heldout_check[split] = {"records": s["lines"], "checked": s["valid_conversations"],
+                                    "unchecked": s["lines"] - s["valid_conversations"]}
+        checked = [c for c in (heldout_check["train"], heldout_check["eval"]) if c is not None]
+        heldout_check["status"] = "complete" if all(c["checked"] and not c["unchecked"] for c in checked) else "incomplete"
     return {
-        "report_version": 2,
+        "report_version": 3,
         "tool_version": __version__,
         "config": {"messages_key": messages_key, "required_fields": list(required_fields),
                    "max_findings_per_code": max_findings_per_code, "max_line_bytes": max_line_bytes,
@@ -249,6 +284,7 @@ def audit(train: Path, evaluation: Path | None = None, *, messages_key: str = "m
                    "identity": "exact_ordered_role_content_pairs", "cross_split_checked": evaluation is not None},
         "overlap_check": {"status": status, "scope": "exact_match_only", "certifies_contamination_free": False,
                           "notice": OVERLAP_NOTICE, **coverage},
+        "heldout_check": heldout_check,
         "splits": stats,
         "summary": {"errors": severities["error"], "warnings": severities["warning"], "by_code": dict(sorted(by_code.items()))},
         "findings_retention": {"max_per_code": max_findings_per_code, "truncated": bool(omitted),

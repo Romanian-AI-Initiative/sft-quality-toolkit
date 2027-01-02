@@ -57,8 +57,21 @@ The line above is an artificial test fixture. It is not a training example.
 | `ROMANIAN_CEDILLA_VARIANT` | warning | Content contains precomposed Ş/ş/Ţ/ţ. Romanian comma-below variants are Ș/ș/Ț/ț. |
 | `EXACT_DUPLICATE` | warning | Same ordered role/content pairs occur earlier in the same split. |
 | `TRAIN_EVAL_EXACT_OVERLAP` | error | An evaluation conversation has identical ordered role/content pairs to a training conversation. |
+| `HELDOUT_PARAGRAPH_MATCH` | error (train), warning (eval) | With `--exclude-hashes`: a message contains a paragraph of a published held-out list. |
 
 Duplicate identity is based on SHA-256 of serialized ordered `(role, content)` pairs. JSON spacing, object key order, and metadata do not affect identity; conversation text, case, whitespace, and Unicode normalization do. Digests are not written to reports. A repeat references the first matching line. Malformed conversations cannot be compared; structurally valid conversations with missing metadata are still included in overlap detection. This is exact conversation overlap, **not proof that a benchmark is contamination-free**. It misses shared prompts with different responses, conversations that differ only in the system message or by one space, a conversation contained in a longer one, paraphrases, fragments, external pretraining contamination, and normalization-equivalent strings.
+
+## Held-out paragraph lists
+
+`--exclude-hashes FILE` (repeatable) checks every message of the structurally valid conversations against a published list of held-out paragraph hashes, such as the RAI tokenizer bake-off's test corpus ([`corpus/heldout_paragraphs.sha256`](https://github.com/Romanian-AI-Initiative/tokenizer-bakeoff/blob/main/corpus/heldout_paragraphs.sha256)), which must never be used for training. The list holds only hashes; this tool applies the same rule, `heldout-paragraph-v1` ([specification](https://github.com/Romanian-AI-Initiative/tokenizer-bakeoff/blob/main/corpus/HELDOUT_HASHES.md)), to each message: Unicode NFC and cedilla ş/ţ → comma-below ș/ț, split at line feeds, strip, keep lines of at least 40 code points, SHA-256. A match is an error in the training split and a warning in the evaluation split.
+
+```sh
+python -m rai_sft_qa local_data/train.jsonl --eval local_data/eval.jsonl --exclude-hashes local_data/heldout_paragraphs.sha256
+```
+
+Pin the list: take it from a known commit of its repository and keep the commit with the report, which records each list's hash count and SHA-256 (`heldout_check.lists`). A list must contain only lower-case hex digests, one per line; anything else stops the audit (exit 2). `examples/heldout_hash_vectors.jsonl` holds the rule's published test vectors (artificial fixtures, copied from the bake-off, Apache-2.0); the tests check this implementation against them.
+
+A match means a normalized, exact copy of a held-out paragraph. It misses reworded, shortened or split paragraphs, lines under 40 characters and held-out text joined with other text on one line: **no match is not proof of absence**.
 
 ## Limits
 
@@ -70,10 +83,13 @@ Duplicate identity is based on SHA-256 of serialized ordered `(role, content)` p
 JSON is written to standard output. Exit codes: `0` no error (warnings allowed), `1` quality errors or warnings with `--fail-on-warning`, `2` argument/input/output error or memory exhaustion (without a message if standard error is an input file), `3` a defect in this tool (a Python traceback is printed; it may quote input, so treat it like the data). A process killed by the system returns the system's own code. No output file is opened by the application; shell redirection is optional. Identical inputs, configuration and compatible runtime/Unicode versions yield deterministic reports. No timestamps, raw conversation content, metadata values, or text fingerprints in report. Line numbers are 1-based; `message_index` is 0-based. Reports may still reveal structural details and should be handled according to data access policy.
 
 - `config`: provisional schema settings and Unicode database version; `cross_split_checked`, which only says that an evaluation file was supplied (see `overlap_check` for coverage).
-- `report_version`: 2 since v0.1.1. All version 1 fields keep their names and meaning, except that `findings` may now be truncated.
+- `report_version`: 3 with held-out lists (unreleased): adds `heldout_check` and the split counters `heldout_match_records` and `heldout_match_messages`. 2 since v0.1.1. Earlier fields keep their names and meaning, except that `findings` may be truncated since version 2.
 - `overlap_check`: what the train/eval comparison covered. `scope` is always `exact_match_only` and `certifies_contamination_free` is always `false`.
   - `status`: `disabled` (no evaluation file), `incomplete` (at least one uncompared record, or a split with nothing comparable) or `complete`. `complete` only means that every record took part in the exact comparison.
   - `train`, `eval`: `null` when disabled; otherwise `records` = physical lines, `comparable` = structurally valid conversations, and `uncompared` = all other lines, blank ones included. `comparable + uncompared = records`. Missing required metadata does not make a record uncompared. If `status` is `incomplete`, fix the reported errors and run the audit again before drawing conclusions about overlap.
+- `heldout_check`: what the held-out comparison covered. `rule` is `heldout-paragraph-v1`, `scope` is always `exact_normalized_paragraphs` and `certifies_heldout_free` is always `false`; `lists` gives each list's hash count and SHA-256.
+  - `status`: `disabled` (no `--exclude-hashes`), `incomplete` (at least one record was not a structurally valid conversation, so it was not checked) or `complete`.
+  - `train`, `eval`: `null` when disabled or when there is no evaluation file; otherwise `records`, `checked` and `unchecked`, like `overlap_check`.
 - `findings_retention`: the limit, whether `findings` is truncated, and retained/omitted counts in total and by code.
 - `splits`: physical lines, successfully parsed records, structurally valid conversations, invalid records, unique conversation counts, duplicate and overlap counts, message counts by role, character counts and comma/cedilla counts. `invalid_records` counts decoding/JSON/schema/required-field failures before duplicate/overlap checks. It is not the complement of `valid_conversations` because valid conversation shape and metadata validity are distinct. Message and character statistics include repeats and structurally valid conversations with missing metadata. `characters` counts Unicode code points, not bytes, graphemes or tokens.
 - `summary`: issue counts (not record counts), by severity and code.

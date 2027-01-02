@@ -25,5 +25,6 @@ local_reports/
 !/examples/audit_train.jsonl
 !/examples/audit_eval.jsonl
 !/pilots/fixtures/synthetic_controls.jsonl
+!/examples/heldout_hash_vectors.jsonl
 /examples/corpus_c/
 /reports/
