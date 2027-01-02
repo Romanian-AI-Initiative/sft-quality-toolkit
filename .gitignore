@@ -20,6 +20,7 @@ local_reports/
 *.tar
 *.tar.gz
 *.gz
+!/tests/fixtures/ro_person_names_v1.jsonl
 !/examples/clean_train.jsonl
 !/examples/clean_eval.jsonl
 !/examples/audit_train.jsonl

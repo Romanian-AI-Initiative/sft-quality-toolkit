@@ -10,11 +10,16 @@ from pathlib import Path
 from typing import Any, BinaryIO, Iterator
 
 from . import __version__
+from . import screening
 
 RO_CEDILLA = frozenset("ŞşŢţ")
 RO_COMMA = frozenset("ȘșȚț")
 MAX_FINDINGS_PER_CODE = 1000
 MAX_LINE_BYTES = 16 * 1024 * 1024
+SCREENS = {"person-names": screening}  # opt-in screens: name -> module with PROFILE and screen(text)
+MAX_SPANS_PER_FINDING = 5
+# Longer messages are counted, not screened: screening needs up to about 140 bytes per character.
+MAX_SCREEN_CHARS = 1_000_000
 OVERLAP_NOTICE = ("Only structurally valid conversations with identical ordered role/content pairs are matched. "
                   "Absence of exact overlap does not certify contamination-free evaluation.")
 
@@ -83,12 +88,13 @@ def _nonempty(value: Any) -> bool:
 
 def audit(train: Path, evaluation: Path | None = None, *, messages_key: str = "messages",
           required_fields: tuple[str, ...] = (), max_findings_per_code: int = MAX_FINDINGS_PER_CODE,
-          max_line_bytes: int = MAX_LINE_BYTES) -> dict[str, Any]:
+          max_line_bytes: int = MAX_LINE_BYTES, screens: tuple[str, ...] = ()) -> dict[str, Any]:
     """Audit explicit input splits, without changing, echoing or persisting their content.
 
     Conversation identity means exact equality of ordered role/content pairs, not raw JSON
     bytes. Metadata is ignored for identity. SHA-256 digests are internal only. Limits bound
-    the retained findings and the size of one line; counters always cover every issue.
+    the retained findings and the size of one line; counters always cover every issue. Opt-in ``screens`` report
+    candidate locations (offsets and rule ids, never the matched text) as warnings.
     """
     train = Path(train)
     evaluation = Path(evaluation) if evaluation is not None else None
@@ -98,6 +104,10 @@ def audit(train: Path, evaluation: Path | None = None, *, messages_key: str = "m
         raise AuditConfigError("Field names must not be empty.")
     if max_findings_per_code < 0 or not 1 <= max_line_bytes < sys.maxsize:
         raise AuditConfigError("Findings limit must be at least 0 and line limit between 1 and the platform maximum.")
+    unknown = sorted(set(screens) - set(SCREENS))
+    if unknown:
+        raise AuditConfigError(f"Unknown screen: {', '.join(unknown)}.")
+    screens = tuple(sorted(set(screens)))
     required_fields = tuple(sorted(set(required_fields)))
     findings: list[dict[str, Any]] = []
     by_code: Counter[str] = Counter()
@@ -107,7 +117,8 @@ def audit(train: Path, evaluation: Path | None = None, *, messages_key: str = "m
 
     def flag(split: str, line: int, code: str, severity: str, *, message_index: int | None = None,
              first_line: int | None = None, first_split: str | None = None,
-             field: str | None = None) -> None:
+             field: str | None = None, span_count: int | None = None,
+             spans: list[dict[str, Any]] | None = None) -> None:
         by_code[code] += 1
         severities[severity] += 1
         if by_code[code] > max_findings_per_code:
@@ -120,6 +131,10 @@ def audit(train: Path, evaluation: Path | None = None, *, messages_key: str = "m
             item["first_split"] = first_split
         if field is not None:
             item["field"] = field
+        if span_count is not None:
+            item["span_count"] = span_count
+            item["spans"] = spans
+            item["spans_truncated"] = span_count > len(spans or ())
         findings.append(item)
 
     inputs = [("train", train)]
@@ -129,6 +144,9 @@ def audit(train: Path, evaluation: Path | None = None, *, messages_key: str = "m
         counts = Counter({k: 0 for k in ("lines", "parsed_records", "valid_conversations", "invalid_records",
                                         "unique_conversations", "duplicate_records", "train_overlap_records",
                                         "messages", "characters", "romanian_comma_chars", "romanian_cedilla_chars")})
+        if screens:
+            counts.update({"person_name_screened_messages": 0, "person_name_unscreened_messages": 0,
+                           "person_name_messages": 0, "person_name_spans": 0})
         roles: Counter[str] = Counter()
         seen: dict[bytes, int] = {}
         with path.open("rb") as source:
@@ -197,6 +215,17 @@ def audit(train: Path, evaluation: Path | None = None, *, messages_key: str = "m
                         issue("NON_NFC_TEXT", "warning", message_index=i)
                     if any(c in content for c in RO_CEDILLA):
                         issue("ROMANIAN_CEDILLA_VARIANT", "warning", message_index=i)
+                    if "person-names" in screens and len(content) > MAX_SCREEN_CHARS:
+                        counts["person_name_unscreened_messages"] += 1
+                    elif "person-names" in screens:
+                        counts["person_name_screened_messages"] += 1
+                        found = screening.screen(content)
+                        if found:
+                            counts["person_name_messages"] += 1
+                            counts["person_name_spans"] += len(found)
+                            issue("PERSON_NAME_CANDIDATE", "warning", message_index=i, span_count=len(found),
+                                  spans=[{"start": s.start, "end": s.end, "rule": s.rule}
+                                         for s in found[:MAX_SPANS_PER_FINDING]])
                 if shape_ok:
                     sequence = [r for r, _ in pairs]
                     turns = sequence[1:] if sequence[0] == "system" else sequence
@@ -240,13 +269,15 @@ def audit(train: Path, evaluation: Path | None = None, *, messages_key: str = "m
             coverage[split] = {"records": s["lines"], "comparable": s["valid_conversations"],
                                "uncompared": s["lines"] - s["valid_conversations"]}
         status = "complete" if all(c["comparable"] and not c["uncompared"] for c in coverage.values()) else "incomplete"
+    screen_config = {"screens": {name: SCREENS[name].PROFILE for name in screens}} if screens else {}
     return {
         "report_version": 2,
         "tool_version": __version__,
         "config": {"messages_key": messages_key, "required_fields": list(required_fields),
                    "max_findings_per_code": max_findings_per_code, "max_line_bytes": max_line_bytes,
                    "unicode_database_version": unicodedata.unidata_version,
-                   "identity": "exact_ordered_role_content_pairs", "cross_split_checked": evaluation is not None},
+                   "identity": "exact_ordered_role_content_pairs", "cross_split_checked": evaluation is not None,
+                   **screen_config},
         "overlap_check": {"status": status, "scope": "exact_match_only", "certifies_contamination_free": False,
                           "notice": OVERLAP_NOTICE, **coverage},
         "splits": stats,
