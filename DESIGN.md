@@ -20,6 +20,7 @@ Complement the proposed human-authored SFT guide and peer-review rubric with low
 - The audit reads input data without modifying it. JSON reports omit raw text and metadata values; CLI diagnostics can contain sensitive details. Shell redirection limits are documented in the README.
 - The report itself states that matching is exact only, that it does not certify contamination-free evaluation, and whether comparison was disabled, incomplete or complete.
 - Truncating findings changes neither counters nor the exit code.
+- Held-out lists, when given, are checked with the publisher's exact rule (its test vectors pass); the report states the lists, the coverage and that matching is exact only. No paragraph digest is written to the report.
 - Same inputs/config/runtime produce the same report. No network or runtime dependencies.
 - Automated tests cover normal and failure paths, including CLI exit codes.
 

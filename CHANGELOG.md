@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `--exclude-hashes FILE`: flag messages containing a paragraph of a published held-out list (rule `heldout-paragraph-v1` of the RAI tokenizer bake-off), as `HELDOUT_PARAGRAPH_MATCH`: an error in the training split, a warning in the evaluation split. The report states the lists used (hash count and SHA-256), the coverage and that matching is exact only.
+- Report schema version 3: `heldout_check` and the split counters `heldout_match_records`, `heldout_match_messages`.
+- `examples/heldout_hash_vectors.jsonl`: the rule's test vectors, artificial, from the bake-off.
+
 ## 0.1.2 — Collaborative preview
 
 Initial community-facing version of the toolkit, following local prototype iterations.
